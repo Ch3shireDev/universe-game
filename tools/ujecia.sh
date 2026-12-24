@@ -1,0 +1,20 @@
+#!/bin/bash
+# Stały zestaw ujęć ze wszystkich światów: tools/ujecia.sh KATALOG [grupa]. Grupy: ziemia, miasto, ksiezyc, mars, jowisz, io, europa, ganimedes, kallisto.
+# Te same miejsca i minuty za każdym razem, żeby dało się porównać wersje (tools/porownaj.py).
+set -e; cd "$(dirname "$0")/.."; out=${1:?podaj katalog}; only=$2
+make -q || { echo "Najpierw make: program jest starszy niż kod"; exit 1; }
+pgrep -x wszechswiat >/dev/null && echo "Uwaga: gra jest włączona. Obrazy będą dobre, ale czasy GPU zawyżone, a gra może zwolnić." >&2
+one() { # nazwa, świat, pozy...
+    local name=$1 world=$2; shift 2; [ -n "$only" ] && [ "$only" != "$name" ] && return 0
+    local a=(); for p in "$@"; do a+=(--pose "$p"); done; mkdir -p "$out/$name"; echo "== $name"
+    ./build/wszechswiat --size "${ROZMIAR:-1920x540}" --look 3 --no-labels $world --shots "$out/$name" "${a[@]}" | grep -a poza | cut -c1-60
+}
+one miasto    ""         52.24975,21.01226,106,-41,6,0  52.2440,21.0150,800,-20,-35,0  40.7060,-74.0150,300,30,-10,240
+one ziemia    ""         27.72,86.925,7600,0,0,45  52.33,20.62,110,40,5,60  0.5,-50.0,3000,270,-15,240  20,10,9000000,0,-88,0
+one ksiezyc   --moon     26.1326,3.6330,-1920,130,0,2880  0,20,3000000,0,-80,0
+one mars      --mars     18.4355,77.2326,-1900,60,0,700  -13.7,-59,5000,90,-20,1259
+one jowisz    --jupiter  -22,0,30000,60,-5,300  -22,0,40000000,0,-80,300  10,0,-300000,60,0,0
+one io        --io       12.2,50,400,60,-4,300
+one europa    --europa   9,-87,300,60,-5,0
+one ganimedes --ganymede 3.4,-160,300,320,-6,6700  9,-78,-300,90,3,5700
+one kallisto  --callisto 25,-130.3,-440,60,-3,0
