@@ -37,7 +37,7 @@ struct Ride {
         // Przy środku Jowisza nie ma „góry”, więc Spacja pcha ku górze kadru.
         const dvec3 lift = f.free > .5 ? cross(side, look) : up; dvec3 want = f.forward() * in.forward + side * in.right + lift * in.up; double gas = std::min(length(want), 1.); if (length(want) > 1) want = normalize(want);
         spool += (gas - spool) * (1 - std::exp(-dt / (gas > spool ? .9 : .35))); nose += (gas - nose) * (1 - std::exp(-dt / 1.5)); wing += (std::max(in.forward, 0.) * gas - wing) * (1 - std::exp(-dt / 1.5));
-        const double r = length(f.pos), g = e.pull(r), force = (engine(before, alt, burn) + (e.star() ? std::max(g - 20, 0.) : e.gas() && alt < 0 ? std::max(g - e.gravity, 0.) : 0)) * throttle; // w głębi silnik nadąża za rosnącym ciążeniem
+        const double r = length(f.pos), g = e.pull(r) * (1 - ringNear(e, f.pos)), force = (engine(before, alt, burn) + (e.star() ? std::max(g - 20, 0.) : e.gas() && alt < 0 ? std::max(g - e.gravity, 0.) : 0)) * throttle; // w głębi silnik nadąża za rosnącym ciążeniem
         dvec3 pull = want * (gas > 1e-6 ? force * spool / std::max(gas, .3) * std::min(gas / .3, 1.) : 0);
         if (before > most(clear) && before > 1) { const dvec3 d = vel * (1 / before); const double more = dot(pull, d); if (more > 0) pull = pull - d * more; }
         dvec3 acc = pull - up * g; const double own = before > 1 ? dot(pull, vel) / before : length(pull);
@@ -112,7 +112,7 @@ struct Pilot {
             dvec3 to = normalize(h) * (1 - ending) + goal.heading * ending; to = to - up * dot(to, up); if (length(to) > 1e-6) { dvec3 n = f.heading + (normalize(to) - f.heading) * k; n = n - up * dot(n, up); if (length(n) > 1e-3) f.heading = normalize(n); }
             f.pitch += (tilt * (1 - ending) + goal.pitch * ending - f.pitch) * k;
         }
-        r.nose = 1; r.feel(e, f, (v - old) / dt * 1.4, dt); if (t >= total) { on = false; r.stop(); r.grounded = e.clearance(f.pos) < Flight::EYE + .5; }
+        if (goal.roll != 0) f.roll = goal.roll * ending * ending * (3 - 2 * ending); r.nose = 1; r.feel(e, f, (v - old) / dt * 1.4, dt); if (t >= total) { on = false; r.stop(); r.grounded = e.clearance(f.pos) < Flight::EYE + .5; }
     }
 };
 

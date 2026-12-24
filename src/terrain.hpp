@@ -111,8 +111,8 @@ private:
         for (int i = 0; i < 4; i++) rad = std::max(rad, length(Terrain::direction(f, (x + (i & 1)) / n, (y + (i >> 1)) / n) - mid) * R);
         // Wysokość środka z mapy, a zapas na góry wokół proporcjonalny do rozmiaru kawałka.
         // Szum dodaje w górach setki metrów do mapy: małe kawałki liczą prawdziwą wysokość, inaczej grunt pod nogami znikał.
-        const double tall = E->id == 4 ? 23000 : 9000; double h = 0, spare = tall; // góry na Io sięgają 17,5 km
-        if (level > 5) { h = E->terrain ? middle(f, level, x, y, mid, size) : 0; spare = level > 11 ? size * 1.3 + 40 : std::min(tall, size * (E->id == 4 ? 1.3 : .8) + 1000); }
+        const double tall = E->id == 4 || E->id == 10 ? 23000 : 9000; double h = 0, spare = tall; // góry na Io sięgają 17,5 km
+        if (level > 5) { h = E->terrain ? middle(f, level, x, y, mid, size) : 0; spare = level > 11 ? size * 1.3 + 40 : std::min(tall, size * (E->id == 4 || E->id == 10 ? 1.3 : .8) + 1000); }
         dvec3 c = mid * (R + h) - C; double bound = rad * (1 + h / R) + spare;
         for (int i = 0; i < 4; i++) if (dot(c, P[i]) < -bound) return;
         double angle = std::acos(std::clamp(dot(mid, up), -1., 1.)) - rad / R * 1.1;

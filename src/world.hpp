@@ -2,6 +2,7 @@
 // Świat w skali 1:1. Jednostka: metr. Początek układu: środek planety, oś Z: biegun północny.
 #include <cmath>
 #include <numbers>
+#include <vector>
 #include "atmosphere.hpp"
 
 struct dvec3 { double x = 0, y = 0, z = 0; };
@@ -32,6 +33,7 @@ struct Planet {
 
     bool gas() const { return squash > 0; }                                // brak gruntu: gazowy olbrzym albo Słońce
     bool star() const { return id == 8; }
+    bool moonlet() const { return id > 3 && terrain && id != 9; }                 // księżyc olbrzyma: zwrócony do niego jedną stroną, patrz hostOf
     bool open() const { return terrain || gas(); }                         // czy jest po czym albo w czym latać
     double level(dvec3 p) const { if (!gas()) return radius; const double s = p.z / length(p); return radius / std::sqrt(1 + (squash * squash - 1) * s * s); } // promień poziomu zero w tym kierunku
 
@@ -41,7 +43,7 @@ struct Planet {
     }
     double altitude(dvec3 p) const { return length(p) - level(p); }          // nad poziomem morza
     double column(dvec3 p) const { return gas() ? altitude(p) * (radius / level(p)) : altitude(p); } // głębokość w tabelach wnętrza: spłaszczenie nie zmienia tego, że środek jest jeden
-    double pull(double r) const { return star() ? gravity * sunGravity(r / radius) : gas() ? gravity * joveGravity(r / radius) : gravity * radius * radius / (r * r); } // ciążenie w odległości r od środka
+    double pull(double r) const { return star() ? gravity * sunGravity(r / radius) : id == 9 ? gravity * saturnGravity(r / radius) : gas() ? gravity * joveGravity(r / radius) : gravity * radius * radius / (r * r); } // ciążenie w odległości r od środka
     double ground(dvec3 p) const;                                          // wysokość gruntu albo wody w tym kierunku
     double clearance(dvec3 p) const { return altitude(p) - ground(p); }    // nad gruntem
 };
@@ -59,16 +61,21 @@ inline Planet GANYMEDE{"Ganimedes", 2'634'100.0 - 3000, nullptr, nullptr, 1.428,
 inline Planet CALLISTO{"Kallisto", 2'410'300.0 - 3000, nullptr, nullptr, 1.235, 7, 3000, "Kallisto"};
 // Słońce. Zero to fotosfera, czyli miejsce, z którego dociera do nas światło.
 inline Planet SUN{"Słońce", SUN_R, nullptr, &SUN_AIR, 274.0, 8, 0, "Słońca", 1.0, -SUN_R};
-inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN}; inline constexpr int WORLD_COUNT = 9;  // kolejność jak w U.world
+// Saturn: zero to 1 bar, promień równikowy. Japet: kula odniesienia leży niżej niż dna największych kraterów.
+inline Planet SATURN{"Saturn", SATURN_R, nullptr, &SATURN_AIR, 10.44, 9, 0, "Saturna", 60268. / 54364, -SATURN_R};
+inline Planet IAPETUS{"Japet", 734'500.0 - 12000, nullptr, nullptr, .223, 10, 12000, "Japeta"};
+inline const Planet& hostOf(const Planet& p) { return p.id == 10 ? SATURN : JUPITER; }  // olbrzym, wokół którego krąży księżyc
+inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN, &SATURN, &IAPETUS}; inline constexpr int WORLD_COUNT = 11;  // kolejność jak w U.world
 inline const Planet* HERE = &EARTH;                    // świat, w którego układzie jest kamera; zmienia go settle() z voyage.hpp
-inline double reachOf(const Planet& p) { return p.id == 1 ? 6e7 : p.id == 2 ? 5e8 : p.id == 3 ? 6e9 : p.id == 4 ? 2.5e7 : p.id == 5 ? 4e7 : p.id == 6 ? 6e7 : p.id == 7 ? 7e7 : p.id == 8 ? 2.5e10 : 1e30; } // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
+inline double reachOf(const Planet& p) { return p.id == 1 ? 6e7 : p.id == 2 ? 5e8 : p.id == 3 ? 6e9 : p.id == 4 ? 2.5e7 : p.id == 5 ? 4e7 : p.id == 6 ? 6e7 : p.id == 7 ? 7e7 : p.id == 8 ? 2.5e10 : p.id == 9 ? 6e9 : p.id == 10 ? 3e7 : 1e30; } // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
 
 // Gaz w tym miejscu, tempo spadania, pole ochronne i bieg czasu: Jowisz albo Słońce. h: Planet::column.
-inline GasPoint gasAt(const Planet& e, double h) { return e.star() ? sunAt(h) : joveAt(h); }
-inline double gasFall(const Planet& e, double h) { return e.star() ? sunFall(h) : joveFall(h); }
-inline double gasShield(const Planet& e, double h) { return e.star() ? sunShield(h) : joveShield(h); }
-inline double gasHaste(const Planet& e, double h, bool up) { return e.star() ? sunHaste(h) : joveHaste(h, up); }
-inline double gasSensors(const Planet& e, double h) { return e.star() ? 0 : joveSensors(h); }
+inline GasPoint gasAt(const Planet& e, double h) { return e.star() ? sunAt(h) : e.id == 9 ? saturnAt(h) : joveAt(h); }
+inline double gasFall(const Planet& e, double h) { return e.star() ? sunFall(h) : e.id == 9 ? saturnFall(h) : joveFall(h); }
+inline double gasShield(const Planet& e, double h) { return e.star() ? sunShield(h) : e.id == 9 ? saturnShield(h) : joveShield(h); }
+inline double gasHaste(const Planet& e, double h, bool up) { return e.star() ? sunHaste(h) : e.id == 9 ? saturnHaste(h, up) : joveHaste(h, up); }
+inline double gasSensors(const Planet& e, double h) { return e.star() ? 0 : e.id == 9 ? saturnSensors(h) : joveSensors(h); }
+inline double ringNear(const Planet& e, dvec3 p) { return e.id == 9 ? ringHold(std::hypot(p.x, p.y), p.z) : 0; } // 0-1: na ile statek krąży z pierścieniami
 
 // Osie w danym miejscu: wschód, północ, góra.
 struct Frame {
@@ -127,6 +134,15 @@ inline Placeholder PLACEHOLDERS[] = {
     {&SUN, "Strefa promienista", 2, -10, -3.6e8, 0, 1, {}, -14, 60},
     {&SUN, "Brzeg jądra", 2, -10, -5.35e8, 0, 1, {}, -30, 60},
     {&SUN, "Środek Słońca, 15,7 mln stopni", 2, -10, -695.69e6, 0, 1, {}, 6, 8},
+    // Saturn: jak przy Jowiszu; height to przechył kadru w stopniach, bo przy pierścieniach „podłogą” ma być ich płaszczyzna. Zimą 2026 r. Słońce świeci na nie od południa.
+    {&SATURN, "Saturn, cała tarcza", -17, -20, 2.05e8, 0, 1, {}, -88, 0},
+    {&SATURN, "Nad pierścieniami", -1.55, -30, 5.2e7, -90, 1, {}, -26, 84},
+    {&SATURN, "Wewnątrz pierścienia A, bryły lodu", -.0000032, -30, 6.75e7, -90, 1, {}, -8, 92},
+    {&SATURN, "Chmury Saturna, pierścienie na niebie", -24, -30, 9e4, 0, 1, {}, 14, 28},
+    {&SATURN, "Sześciokąt na biegunie", 77, -30, 2.4e7, 0, 1, {}, -76, 0},
+    {&SATURN, "Czerwony żar, 1000 barów", -24, -30, -9.5e5, 0, 1, {}, -10, 80},
+    {&SATURN, "Deszcz helu w metalicznym wodorze", -24, -30, -2.7e7, 0, 1, {}, -14, 80},
+    {&SATURN, "Środek Saturna", -24, -30, -60262e3, 0, 1, {}, 6, 8},
     // Księżyce Jowisza: height ujemne znaczy punkt widokowy w powietrzu: width m nad gruntem, away pochylenie, look kierunek (stopnie).
     {&IO, "Io, cała tarcza", 5, 35, 7.5e6, -1, 1, {}, -88, 0},
     {&IO, "Loki Patera, jezioro lawy", 11.5, 50, 400, -1, 1, {}, -4, 80},
@@ -150,4 +166,16 @@ inline Placeholder PLACEHOLDERS[] = {
     {&CALLISTO, "Valhalla, środek uderzenia", 11, -56, 9000, -1, 1, {}, -10, 0},
     {&CALLISTO, "Pierścienie Valhalli z wysoka", 14.7, -72, 1.3e6, -1, 1, {}, -55, 90},
     {&CALLISTO, "Krater Burr", 40.6, -134.5, 6000, -1, 1, {}, -14, 0},
+    {&IAPETUS, "Japet, cała tarcza", 5, -5, 2.6e6, -1, 1, {}, -88, 0},
+    {&IAPETUS, "Grań równikowa", -2.1, -118, 9000, -1, 1, {}, -4, 62},
+    {&IAPETUS, "Granica bieli i czerni", 27, -5, 2.2e4, -1, 1, {}, -16, 250},
+    {&IAPETUS, "Krater Turgis", 5, -28.4, 1.6e4, -1, 1, {}, -7, 0},
+    {&IAPETUS, "Oko Japeta", 0, 0, 260, -1, 1, {}, 5, 0},   // miejsce wpisuje aimMonolith
 };
+
+// Monolit. W powieści Clarke'a stoi na Japecie, pośrodku białego owalu, i ma ok. 2 km; w filmie Kubricka pierwszy (3,4 m) wykopano w kraterze Tycho na Księżycu. Proporcje 1:4:9. Nie ma go na liście miejsc ani na podpisach.
+struct Monolith { const Planet* planet; double lat, lon, yaw, tall; };
+inline constexpr double EYE_LAT = 8.4, EYE_LON = 71.5; // Oko Japeta; te same liczby (jako wektor) w galilean.frag
+inline const Monolith MONOLITHS[] = {{&IAPETUS, EYE_LAT, EYE_LON, 72, 2000}, {&MOON, -43.36, -10.86, 24, 3.4}};
+inline std::vector<uint8_t> iapetusIce; // 512x256: ile lodu jest w okolicy; od tego zależy barwa głazów pod nogami
+inline double monolithFar(const Planet& e, dvec3 p) { double d = 1e30; for (auto& m : MONOLITHS) if (m.planet == &e && e.terrain) { const dvec3 q = e.point(m.lat, m.lon); d = std::min(d, length(normalize(q) * (e.radius + e.ground(q) + m.tall / 2) - p)); } return d; }

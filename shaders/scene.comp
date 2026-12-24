@@ -10,7 +10,8 @@ layout(set=0, binding=6, scalar) buffer Eye { uint bins[64]; uint total; float b
 
 // Odległość do planety. Postać wzoru zależy od wysokości, bo każda traci cyfry gdzie indziej.
 // Pozostałe ciała na niebie: Księżyc, Ziemia i Mars, z prawdziwą fazą. a: krycie tarczy. Tarcza mniejsza niż piksel świeci jak gwiazda.
-layout(set=0, binding=50) uniform sampler2D bodies[8];
+layout(set=0, binding=50) uniform sampler2D bodies[11];
+#include "rings.glsl"
 #include "gas.glsl"
 #include "jovecloud.glsl"
 #include "plume.glsl"
@@ -19,12 +20,14 @@ layout(set=0, binding=50) uniform sampler2D bodies[8];
 #include "sun.glsl"
 vec3 body(int i, vec3 d, out float a) {
     a = 0.; if (U.otherId[i] == 8) return vec3(0); vec3 sunward = U.world == 8 ? -normalize(U.other[i]) : U.sun;   // Słońce rysuje osobny kod; widziane z niego planety są zawsze w pełni
-    vec3 C = U.other[i]; if (U.otherId[i] == 3) { vec3 A = U.otherAx[i * 3 + 2]; C += A * (.06937 * dot(C, A)); d = normalize(d + A * (.06937 * dot(d, A))); }   // spłaszczenie: liczymy w przestrzeni, w której Jowisz jest kulą
+    vec3 C = U.other[i]; if (U.otherId[i] == 3 || U.otherId[i] == 9) { float sq = U.otherId[i] == 3 ? .06937 : SQ - 1.; vec3 A = U.otherAx[i * 3 + 2]; C += A * (sq * dot(C, A)); d = normalize(d + A * (sq * dot(d, A))); }   // spłaszczenie: liczymy w przestrzeni, w której Jowisz jest kulą
     float R = U.otherR[i], far = length(C), b = dot(C, d); int id = U.otherId[i]; a = 0.; if (b <= 0.) return vec3(0); vec3 P = C - d * b; float r = length(P), px = b * 2. * U.ty / float(U.res.y); if (r > R + px * 1.6) return vec3(0);
-    float tiny = smoothstep(1.6, .5, R / px); a = mix(clamp((R - r) / px + .5, 0., 1.), exp(-pow(r / (px * .62), 2.)), tiny); vec3 dot2 = (id == 3 ? vec3(1.05, .97, .86) : id == 0 ? vec3(.75, .88, 1.1) : id == 1 || id > 3 ? vec3(1., .97, .92) : vec3(1.25, .80, .48)) * .055 * clamp(R / far * 3e4, .12, 6.); r = min(r, R * .99999);
+    float tiny = smoothstep(1.6, .5, R / px); a = mix(clamp((R - r) / px + .5, 0., 1.), exp(-pow(r / (px * .62), 2.)), tiny); vec3 dot2 = (id == 3 || id == 9 ? vec3(1.05, .97, .86) : id == 0 ? vec3(.75, .88, 1.1) : id == 1 || id > 3 ? vec3(1., .97, .92) : vec3(1.25, .80, .48)) * .055 * clamp(R / far * 3e4, .12, 6.); r = min(r, R * .99999);
     vec3 n = -(P + d * sqrt(R * R - r * r)) / R; n = normalize(n); vec3 q = vec3(dot(n, U.otherAx[i * 3]), dot(n, U.otherAx[i * 3 + 1]), dot(n, U.otherAx[i * 3 + 2])); vec2 uv = vec2(atan(q.y, q.x) / (2. * PI) + .5, .5 - asin(clamp(q.z, -1., 1.)) / PI); float mu0 = dot(n, sunward), mu = max(dot(n, -d), .02), size = 2. * PI * R; vec3 c;
     if (id == 1) { vec2 s = textureLod(bodies[0], uv, max(log2(px / size * 8192.) + .2, 0.)).rg; float l = pow(s.x, 2.2) * .27, m = max(mu0, 0.), g = acos(clamp(dot(-d, sunward), -1., 1.)); c = l * vec3(1., .965, .90) * mix(m, 2. * m / (m + mu), .6) * (1. + .5 * exp(-g / .12)) / PI + l * vec3(.7, .9, 1.2) * 2.5e-5; }   // na ciemnej stronie światło odbite od Ziemi
     else if (id == 3) { q.z /= 1.06937; float re; c = joveColor(normalize(q), px, vec2(0), re); c = c * pow(clamp(mu0 + .012, 0., 1.), .96) * mix(1., pow(mu, .30), .75) * .96 / PI * moonShade(C + n * R); }
+    else if (id == 9) { q.z /= SQ; ringed = true; mapK = 1.; float re; c = joveColor(normalize(q), px, vec2(0), re); ringed = false; mapK = GK; c = c * pow(clamp(mu0 + .012, 0., 1.), .96) * mix(1., pow(mu, .30), .75) * .98 / PI * ringShade(n * R, U.otherAx[i * 3 + 2], sunward, px); }
+    else if (id == 10) { vec2 m = textureLod(bodies[9], uv, max(log2(px / size * 8192.) + .2, 0.)).rg; c = mix(vec3(1.15, .95, .78), vec3(1., .985, .95), m.y) * m.x * m.x * (max(mu0, 0.) + .0002 * max(q.x, 0.)) / PI; }
     else if (id == 4) { vec4 m = textureLod(bodies[4], uv, max(log2(px / size * 8192.) + .2, 0.)); c = m.rgb * .80 * max(mu0, 0.) / PI + vec3(1., .30, .055) * .012 * smoothstep(.12, .6, m.a) + m.rgb * vec3(1., .9, .76) * .003 * max(q.x, 0.); }   // jeziora lawy świecą też po nocnej stronie
     else if (id == 5) { vec2 m = textureLod(bodies[5], uv, max(log2(px / size * 12288.) + .2, 0.)).rg; c = mix(vec3(.70, .73, .76), vec3(.36, .215, .125), m.y * .85) * (.62 + .55 * clamp((m.x * 255. - 70.) / 130., 0., 1.)) * (max(mu0, 0.) + .001 * max(q.x, 0.)) / PI; }
     else if (id == 6) { c = textureLod(bodies[6], uv, max(log2(px / size * 8192.) + .2, 0.)).rgb * .85 * (max(mu0, 0.) + .0006 * max(q.x, 0.)) / PI; }
@@ -33,6 +36,11 @@ vec3 body(int i, vec3 d, out float a) {
     else { c = textureLod(bodies[1], uv, max(log2(px / size * 1024.), 0.)).rgb; c *= c; vec4 w = textureLod(tex[T_WEATHER], uv, 0.); float cloud = smoothstep(.42, .75, w.r), rim = pow(1. - mu, 3.); c = mix(c, vec3(.72), cloud * .85); c = mix(c + vec3(.012, .030, .070), vec3(.20, .34, .62), rim * .6); c = c * max(mu0 + .06, 0.) / 1.06 / PI + vec3(1., .62, .30) * 4e-5 * smoothstep(.0, -.2, mu0) * (1. - cloud); }
     return mix(c, dot2, tiny);
 }
+// Monolit: idealnie gładka czerń. Odbija tylko ślad Słońca na krawędzi; z bliska widać w nim gwiazdy, jak w powieści.
+vec3 stars(vec3 d);
+vec3 monolith(vec3 d, vec3 N, float t, float tall) {
+    float f = pow(1. - max(dot(N, -d), 0.), 5.); vec3 r = reflect(d, N), h = normalize(U.sun - d); float lit = max(dot(N, U.sun), 0.) * smoothstep(-.01, .01, U.sun.z); vec3 c = vec3(.0016, .0017, .0020) * lit + vec3(.020) * f * (r.z < 0. ? .35 * max(U.sun.z, 0.) : .02) + vec3(1., .97, .92) * pow(max(dot(N, h), 0.), 900.) * .25 * lit;
+    float near = smoothstep(.75, .22, t / tall) * step(100., tall); if (near > 0.) c += stars(normalize(d - N * .35)) * .30 * near; return c * U.sunSeen + c * .02; }
 float ground(vec3 d) {
     if (d.z >= 0.) return -1.;
     float D = U.R + U.h, b = D * d.z;
@@ -100,14 +108,14 @@ void main() {
         vec3 mirror = reflection(P, d, 1. - smoothstep(.5, .9, water)) * cover; float most = 2.2 * dot(skylight(max(U.h, 0.), U.sun.z), vec3(.333)) / PI + 4. * dot(solid, vec3(.333)), bright = dot(mirror, vec3(.333)); if (bright > most) mirror *= most / bright; solid = mix(solid, mirror, min(F, .75));
     }
     if (p == U.res / 2) { E.below = dist; if (U.world == 2 && U.clouds != 0) E.dust = dustAbove(vec3(0), max(U.h, 0.), 400.); if (U.world == 0) { vec4 k = climateAt(planetDir(vec3(0))), w = weather(vec3(0)); E.local = k; E.local.y *= 1. - smoothstep(.5, 1., U.h / slab(w).y); E.cover = w.r; } }   // pył nad kamerą razem z kłębami: czytają go ekspozycja, napisy i dźwięk
-    if (cover < 1. && U.world != 3 && U.world != 8) { float t = ground(dir); if (t > 0.) { solid += (1. - cover) * vec3(.01); dist = mix(t, dist, cover); cover = 1.; } } // szczelina tuż przy horyzoncie
+    if (cover < 1. && U.world != 3 && U.world != 8 && U.world != 9) { float t = ground(dir); if (t > 0.) { solid += (1. - cover) * vec3(.01); dist = mix(t, dist, cover); cover = 1.; } } // szczelina tuż przy horyzoncie
     // Atrapy: cztery próbki na piksel.
     float boxSun = 1.; vec3 bc = vec3(0); float bt = 0., bn = 0.;
     const vec2 S[4] = vec2[](vec2(.125, .625), vec2(.375, .125), vec2(.625, .875), vec2(.875, .375));
     for (int i = 0; i < 4; i++) {
         vec3 d = ray(vec2(p) + S[i]), k; float t = cover > 0. ? dist : 1e30; bool hit = false;
-        for (int j = 0; j < U.boxes; j++) if (block(U.box[j], vec3(0), d, t, k)) hit = true;
-        if (hit) { if (i == 0 || bn == 0.) boxSun = cloudShadow(d * t, max(U.h + t * d.z, 0.), 100.); bc += k * mix(.35, 1., boxSun) * .25; bt += t * .25; bn += .25; }
+        for (int j = 0; j < U.boxes; j++) if (block(U.box[j], vec3(0), d, t, k)) { hit = true; if (U.box[j].color.r < 0.) k = monolith(d, k, t, U.box[j].color.g); }
+        if (hit) { if (i == 0 || bn == 0.) boxSun = cloudShadow(d * t, max(U.h + t * d.z, 0.), 100.); bc += k * mix(U.world == 0 ? .35 : 1., 1., boxSun) * .25; bt += t * .25; bn += .25; }
     }
     solid = solid * (1. - bn) + bc; dist = dist * cover * (1. - bn) + bt; cover = cover * (1. - bn) + bn;
     if (cover > 0.) dist /= cover;
@@ -121,14 +129,17 @@ void main() {
         float a = acos(clamp(dot(dir, U.sun), -1., 1.));
         // Gwiazdy są podbite względem prawdziwej jasności, więc gasną według jasności nieba, jak dla oka.
         float glow = dot(L, vec3(.2126, .7152, .0722)) * 7.;
-        float disc = 0.; vec4 smoke = vec4(0, 0, 0, 1); vec3 globe = vec3(0); for (int i = 0; i < 8; i++) { float k; vec3 one = body(i, dir, k); globe = mix(globe, one, k); disc = max(disc, k); if (U.otherId[i] == 4 && length(U.other[i]) < 1.5e9) smoke = plumes(dir, 4, U.other[i], U.otherR[i], U.otherAx[i * 3], U.otherAx[i * 3 + 1], U.otherAx[i * 3 + 2], 1e30); else smoke = mix(smoke, vec4(0, 0, 0, 1), k); }
+        float disc = 0.; vec4 smoke = vec4(0, 0, 0, 1); vec3 globe = vec3(0); for (int i = 0; i < 10; i++) { float k, tr = 1e30; vec4 band = vec4(0); if (U.otherId[i] == 9 && length(U.other[i]) < 2e11) { vec3 S = U.world == 8 ? -normalize(U.other[i]) : U.sun; band = rings(dir, U.other[i], U.otherAx[i * 3 + 2], S, false, tr); if (band.a > 0. && tr > dot(U.other[i], dir)) { globe = globe * (1. - band.a) + band.rgb; disc = 1. - (1. - disc) * (1. - band.a); band = vec4(0); } }
+            vec3 one = body(i, dir, k); globe = mix(globe, one, k); disc = 1. - (1. - disc) * (1. - k); if (band.a > 0.) { globe = globe * (1. - band.a) + band.rgb; disc = 1. - (1. - disc) * (1. - band.a); } if (U.otherId[i] == 4 && length(U.other[i]) < 1.5e9) smoke = plumes(dir, 4, U.other[i], U.otherR[i], U.otherAx[i * 3], U.otherAx[i * 3 + 1], U.otherAx[i * 3 + 2], 1e30); else smoke = mix(smoke, vec4(0, 0, 0, 1), k); }
         // Pióropusze leżą w tej samej kolejności co tarcze, więc bliższa je zasłania.
         if (disc > 0. && disc < 1.) globe /= max(disc, 1e-3); float veil = glow * 70.; globe *= mix(1., 1. / (1. + veil * veil), step(dot(globe, vec3(.333)), .02)); c += (L + T * mix((U.world == 8 ? 0. : 60.) * (1. - smoothstep(.0044 * U.sunSize, .0049 * U.sunSize + .0002, a)) + stars(dir) * .08 / (1. + pow(glow * 70., 2.)), globe, disc)) * (1. - cover); if (smoke.a < 1.) c = c * smoke.a + smoke.rgb * (1. - cover);
     }
     if (U.world == 8) { vec4 g = sol(dir); c = c * (1. - g.a) + g.rgb; if (p == U.res / 2) E.below = g.a > .5 ? max(abs(U.h), 100.) : 1e9; }
     if (U.world > 3 && U.world < 8) { if (U.h < 26e3 || dir.z < 0.) { vec4 s = vapour(dir, cover > .5 ? dist : 1e30, fract(52.9829189 * fract(dot(vec2(p) + 5.588238 * float(U.frame & 63), vec2(.06711056, .00583715))))); c = c * s.a + s.rgb; } c += airglow(dir, cover > .5); }
     if (U.world == 4 || U.world == 5) { vec4 s = plumes(dir, U.world, vec3(0, 0, -U.R - U.h), U.R + (U.world == 4 ? 4e3 : 2e3), U.axis[0], U.axis[1], U.axis[2], cover > .5 ? dist : 1e30); c = c * s.a + s.rgb; }
-    if (U.world == 3) { vec4 g = jove(dir); c = c * (1. - g.a) + g.rgb; if (p == U.res / 2) { E.below = g.a > .5 ? max(abs(U.h), 100.) : 1e9; if (U.clouds != 0) { vec3 e = joveDensity(U.drift, U.h, joveSite(vec3(0)), 300.); E.dust = (e.x + e.y + e.z) * 1e3; } } }
+    vec4 front = vec4(0); if (U.world == 9 && U.h > -260e3 / GK) {   // pierścienie: za planetą albo przed nią
+        float tr; vec4 band = rings(dir, vec3(0, 0, -U.R - U.h), U.axis[2], U.sun, true, tr); float aa, bb; joveRay(dir, aa, bb); float q = bb * bb - aa * U.gas.x * GK * GK; if (band.a > 0. && U.h > 0. && bb < 0. && tr * GK < (-bb - sqrt(max(q, 0.))) / aa) front = band;   /* także tuż obok brzegu tarczy, inaczej nocny brzeg rysował na pierścieniach ciemną kreskę */ else c = c * (1. - band.a) + band.rgb; }
+    if (U.world == 3 || U.world == 9) { vec4 g = jove(dir); c = c * (1. - g.a) + g.rgb; if (U.world == 9) { c = c * (1. - front.a) + front.rgb; vec4 b = boulders(dir, U.sun, 0.); c = c * (1. - b.a) + b.rgb; } if (p == U.res / 2) { E.below = g.a > .5 ? max(abs(U.h), 100.) : 1e9; if (U.clouds != 0) { vec3 e = joveDensity(U.drift * GK, GH, joveSite(vec3(0)), 300.); E.dust = (e.x + e.y + e.z) * 1e3; } } }
     // Chmury z połowy rozdzielczości, z pominięciem próbek zza innej krawędzi.
     float open = 1.; vec4 fog = vec4(0, 0, 0, 1); bool misty = airStrength() > 0.;
     if (misty) { fog = airAt(at, cover > 0. ? mix(airReach(), dist, cover) : airReach()); c = haze(c, fog, 1.); seen *= fog.a; }
@@ -151,7 +162,7 @@ void main() {
     if (U.sun.z > 0. && U.h - U.groundH < 170.) open *= sunShadow(U.sun * .5);   // Słońce za domem albo drzewem nie oślepia
     {   // Słońce za górą też nie: patrzymy, czy w jego miejscu na ekranie jest niebo
         float z = dot(U.sun, U.fwd); vec2 uv = vec2(dot(U.sun, U.right) / U.tx, -dot(U.sun, U.up) / U.ty) / max(z, 1e-3) * .5 + .5; if (z > 0. && all(greaterThan(uv, vec2(0))) && all(lessThan(uv, vec2(1)))) { float sky = 0.; for (int i = 0; i < 5; i++) sky += 1. - texelFetch(tex[T_DIST], clamp(ivec2(uv * vec2(U.res)) + ivec2((i - 2) * 2, (i * 3) % 5 - 2), ivec2(0), U.res - 1), 0).y; open *= clamp(sky / 5., 0., 1.); } else if (U.sun.z < -sqrt(max(U.cc, 0.)) / (U.R + U.h)) open = 0.; }
-    if (U.world == 3) { float aa, bb; joveRay(U.sun, aa, bb); if (U.h <= 0.) open *= exp(U.h / 4e3); else if (bb < 0.) open *= 1. - smoothstep(-1., 1., (bb * bb - aa * U.gas.x) / (aa * U.gas.z * 6e4)); }   // Słońce za Jowiszem
+    if (U.world == 3 || U.world == 9) { float aa, bb; joveRay(U.sun, aa, bb); if (U.h <= 0.) open *= exp(GH / 4e3); else if (bb < 0.) open *= 1. - smoothstep(-1., 1., (bb * bb - aa * U.gas.x * GK * GK) / (aa * U.gas.z * GK * 6e4)); }   // Słońce za Jowiszem
     float a = acos(clamp(dot(dir, U.sun), -1., 1.));
     c += open * U.sunSeen * (.25 * exp(-a * 45.) + .012 * exp(-a * 9.));  // blask w obiektywie
     if ((p.x & 3) == 0 && (p.y & 3) == 0) {                        // histogram jasności dla adaptacji oka

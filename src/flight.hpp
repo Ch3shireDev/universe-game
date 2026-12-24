@@ -30,7 +30,7 @@ struct Flight {
     }
     // Punkt widokowy: na południe od atrapy, z całą bryłą w kadrze.
     void visit(const Placeholder& p) {
-        if (p.planet->gas()) { place(*p.planet, p.lat, p.lon, p.width); const Frame a(pos); const double o = radians(p.look); heading = a.north * std::cos(o) + a.east * std::sin(o); pitch = radians(p.away); return; }
+        if (p.planet->gas()) { place(*p.planet, p.lat, p.lon, p.width); const Frame a(pos); const double o = radians(p.look); heading = a.north * std::cos(o) + a.east * std::sin(o); pitch = radians(p.away); roll = radians(p.height); return; }
         if (p.height < 0) { place(*p.planet, p.lat, p.lon, p.width); const Frame a(pos); const double o = radians(p.look); heading = a.north * std::cos(o) + a.east * std::sin(o); pitch = radians(p.away); return; }
         double dist = std::max(5.0, 2 * p.height + p.width), height = EYE + p.height * 0.1;
         if (p.height == 0) { dist = 45'000; height = 2500; } // góra

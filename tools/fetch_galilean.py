@@ -12,6 +12,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
 import cv2, numpy as np
+from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 
 OUT = Path(__file__).resolve().parent.parent / "assets"; N = 4096; CURL = ["curl", "-4", "-sSfL", "--retry", "3", "-m", "600", "-A", "Mozilla/5.0"]
@@ -60,14 +61,16 @@ def wobble(rng, a, deep):                                              # nieregu
 def direction(f, u, v):                                                # u, v: 0..1 na ścianie sześcianu, jak Terrain::direction
     c = [None] * 3; a = f >> 1; c[a] = np.full(np.broadcast(u, v).shape, 1. if f & 1 else -1.); c[(a+1) % 3] = np.tan(np.pi / 4 * (2 * u - 1)) + 0 * v; c[(a+2) % 3] = np.tan(np.pi / 4 * (2 * v - 1)) + 0 * u
     return np.degrees(np.arctan2(c[2], np.hypot(c[0], c[1]))), np.degrees(np.arctan2(c[1], c[0]))
-def face(m, f, low):
+def face(m, f, low, exact=False):                                     # exact: OpenCV zaokrągla położenie do 1/32 piksela, co na bardzo stromych stokach widać jako prążki
     g = np.arange(-1, N + 2) / N; out = np.empty((N + 3, N + 3), np.int16); H, W = m.shape[0], m.shape[1] - 8
     for a in range(0, N + 3, 512):
-        lat, lon = direction(f, g[None, :], g[a:a+512, None]); out[a:a+512] = np.round(np.clip(cv2.remap(m, ((lon + 180) / 360 * W - .5 + 4).astype(np.float32), np.clip((90 - lat) / 180 * H - .5, 0, H - 1).astype(np.float32), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE) + low, 5, 32000))
+        lat, lon = direction(f, g[None, :], g[a:a+512, None])
+        if exact: out[a:a+512] = np.round(np.clip(map_coordinates(m, [np.clip((90 - lat) / 180 * H - .5, 0, H - 1), (lon + 180) / 360 * W - .5 + 4], order=3, prefilter=False, mode="nearest") + low, 5, 32000)); continue
+        out[a:a+512] = np.round(np.clip(cv2.remap(m, ((lon + 180) / 360 * W - .5 + 4).astype(np.float32), np.clip((90 - lat) / 180 * H - .5, 0, H - 1).astype(np.float32), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE) + low, 5, 32000))
     return out
-def save(name, magic, h, low, skin):
+def save(name, magic, h, low, skin, exact=False):
     d = OUT / name; d.mkdir(parents=True, exist_ok=True); m = np.concatenate([h[:, -4:], h, h[:, :4]], 1)
-    with ThreadPoolExecutor(6) as p: faces = list(p.map(lambda f: face(m, f, low), range(6)))
+    with ThreadPoolExecutor(6) as p: faces = list(p.map(lambda f: face(m, f, low, exact), range(6)))
     with open(d / "wysokosc.bin", "wb") as o: [o.write(f.tobytes()) for f in faces]
     (d / "barwa.bin").write_bytes(struct.pack("<4sII", magic, skin.shape[1], skin.shape[0]) + zlib.compress(np.ascontiguousarray(skin).tobytes(), 3)); print(f"{name}: wysokości {h.min():.0f} do {h.max():.0f} m, barwa {skin.shape}, {sum(x.stat().st_size for x in d.iterdir()) // 10**6} MB", flush=True)
 def poles(a, rows):                                                    # bieguny, których sondy nie widziały ostro: mapa rozciąga tam piksel w promień, więc rozmywamy wzdłuż równoleżnika o tyle samo kilometrów, co w dół

@@ -1,7 +1,7 @@
 // Jowisz poniżej 1500 km: uczciwy widok to biała mgła, a potem nic, więc wizjer pokazuje pomiary. Barwy są umowne, kształty z tego, co mówią modele:
 // bursztyn i błękit to gorące i chłodne prądy; rtęciowe lustro to wodór przechodzący w metal; złote smugi to deszcz helu; seledyn to linie pola magnetycznego; złoty pył to rozmyte jądro.
 // Jednostka: 1000 km. U.core: położenie statku od środka planety w jej osiach.
-const float RJ = 71.492, SEA = 61.6;
+const float RJ = 71.492; bool ringed2 = U.world == 9; float SEA = ringed2 ? 45.4 : 61.6, CK = ringed2 ? 71.492 / 60.268 : 1.;   // Saturn: ta sama skala promienia, ale wodór staje się metalem dużo głębiej, a jądro jest rozmyte dalej (model z danych o falach w pierścieniu C)
 float soft(vec3 q, float tile, float ds) { return textureLod(shapeT, q / tile, max(log2(ds * 90. / tile), 0.)).r - .54; }
 float sheet(float v, float w, float blur) { float W = w + blur; return exp(-v * v / (W * W)) * w / W; }   // cienka błona; gdy krok jest grubszy od niej, blednie zamiast migotać
 vec3 axesOf(vec3 v) { return vec3(dot(v, U.axis[0]), dot(v, U.axis[1]), dot(v, U.axis[2])); }
@@ -10,7 +10,7 @@ float swell(vec3 up, float t, float k) { vec3 q = up * SEA + vec3(k * 3.7, t * .
 // Światło znad i spod lustra: u góry bursztynowe prądy, w dole chłodna stal.
 vec3 aroundMetal(float up2) { return mix(vec3(.035, .060, .095), vec3(.80, .40, .13), smoothstep(-.15, .85, up2)) + vec3(1., .86, .62) * pow(max(up2, 0.), 14.) * .9; }
 vec3 joveSense(vec3 view, float jitter, out float far) {
-    vec3 d = axesOf(view), P = U.core, m = normalize(vec3(.176, .04, .984)), sum = vec3(0); float r0 = length(P), time = U.wind, thru = 1., dist = 0., weight = 1e-4;   // m: oś magnetyczna, pochylona o ok. 10 stopni
+    vec3 d = axesOf(view), P = U.core * CK, m = normalize(vec3(.176, .04, .984)), sum = vec3(0); float r0 = length(P), time = U.wind, thru = 1., dist = 0., weight = 1e-4;   // m: oś magnetyczna, pochylona o ok. 10 stopni
     vec3 e1 = normalize(cross(m, vec3(0, 1, 0))), e2 = cross(m, e1); float L = mix(2.4, 26., smoothstep(1.5, 16., RJ - r0)), prev[3], last = 0.; const int N = 72; for (int k = 0; k < 3; k++) prev[k] = r0 - SEA + float(k) * .9 - swell(P / max(r0, 1e-3), time, float(k)) * .5;
     for (int i = 0; i < N && thru > .02; i++) {
         float x = (float(i) + jitter) / float(N), t = L * pow(x, 1.6) + .002, ds = t - last; vec3 p = P + d * t; float r = length(p), f = r / RJ; vec3 up = p / max(r, 1e-3), glow = vec3(0); float fog = 1.15 / L;
@@ -19,7 +19,7 @@ vec3 joveSense(vec3 view, float jitter, out float far) {
             float hit = mix(last, t, prev[k] / (prev[k] - now)); vec3 q = P + d * hit, u = normalize(q), a = normalize(cross(u, vec3(.31, .2, .93))), b = cross(u, a); float h = .004 + hit * .0016, c0 = swell(u, time, float(k)); vec3 n = normalize(u - (a * (swell(normalize(u + a * h), time, float(k)) - c0) + b * (swell(normalize(u + b * h), time, float(k)) - c0)) * .5 / (h * SEA) * 1.5); if (dot(n, d) > 0.) n = -n;
             vec3 v = reflect(d, n); float F = .55 + .45 * pow(1. - abs(dot(n, d)), 4.), cover = (k == 0 ? .82 : .60) * smoothstep(.0, .25, hit); sum += thru * cover * F * aroundMetal(dot(v, u)); thru *= 1. - cover; dist += hit * cover; weight += cover; }
             prev[k] = now; }
-        float hot = smoothstep(.850, .885, f), metal = (1. - smoothstep(.835, .865, f)), rain = smoothstep(.62, .72, f) * metal, core = 1. - smoothstep(.34, .60, f);
+        float sat = ringed2 ? .227 : 0., hot = smoothstep(.850 - sat, .885 - sat, f), metal = (1. - smoothstep(.835 - sat, .865 - sat, f)), rain = smoothstep(.62 - sat, .72 - sat, f) * metal, core = 1. - smoothstep(.34 - sat * .5, .60 - sat * .3, f);
         if (hot > 0.) {   // różnice temperatury: gorące słupy w górę, chłodne smugi w dół
             vec3 q = p - up * (r - 66.) * .62; float v = soft(q, 3.6, ds) + .42 * soft(q.yzx + time * .002, .9, ds) + .12 * soft(q.zxy, .24, ds), b = ds * .045;
             glow += hot * (vec3(1., .50, .14) * (sheet(v - .100, .011, b) * 1.5 + smoothstep(.12, .28, v) * .16) + vec3(.10, .34, 1.) * (sheet(v + .055, .010, b) * 2.8 + smoothstep(.12, .28, -v) * .05)); fog += hot * smoothstep(.09, .2, abs(v)) * 1.4 / L; }

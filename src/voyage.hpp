@@ -12,14 +12,14 @@ inline void rebase(Flight& f, dvec3* vel, const Sky& sky, const Planet& to) {
 // Ośrodek, w którym się leci. Współrzędne są przyklejone do obracającej się planety, co przy ziemi jest wygodne, ale 319 mln km dalej Mars uciekał w nich w bok
 // z prędkością 22 tys. km/s i nie dało się do niego dolecieć ręcznie. Dlatego z wysokością statek przestaje kręcić się z planetą, a im bliżej innego ciała, tym bardziej płynie razem z nim.
 struct Drift {
-    const Planet* e = HERE; Sky was, now; double k = 0; dvec3 shift;
+    const Planet* e = HERE; Sky was, now; double k = 0, spin = 0; dvec3 shift; // spin: przy pierścieniach statek krąży razem z bryłami, inaczej mijałyby go z prędkością 18 km/s
     Drift(dvec3 pos, const Sky& a, const Sky& b) : was(a), now(b) {
         const double h = e->gas() ? std::clamp((e->altitude(pos) / e->radius - .6) / 1.6, 0., 1.) : std::clamp((e->altitude(pos) / e->radius - .05) / .95, 0., 1.); // nad Jowiszem dłużej kręci się razem z nim, żeby zawis nad Plamą trzymał miejsce
-        k = h * h * (3 - 2 * h); if (k <= 0) return; const double own = length(pos); double least = 1e30; const Planet* o = nullptr;
+        k = h * h * (3 - 2 * h); if (const double ring = ringNear(*e, pos); ring > 0) { k = std::max(k, ring); spin = ring * ringTurn(std::hypot(pos.x, pos.y)) * (b.days - a.days) * 86400; } if (k <= 0) return; const double own = length(pos); double least = 1e30; const Planet* o = nullptr;
         for (const Planet* p : WORLDS) if (p != e) if (const double d = length(pos - was.other(*e, *p)); d < least) least = d, o = p;
         double w = std::clamp((own / (own + least) - .5) / .3, 0., 1.); w = w * w * (3 - 2 * w); shift = now.fromStars((now.place(*o) - now.place(*e)) - (was.place(*o) - was.place(*e)), *e) * w;
     }
-    dvec3 turn(dvec3 v) const { return v + (now.fromStars(was.toStars(v, *e), *e) - v) * k; }
+    dvec3 turn(dvec3 v) const { v = v + (now.fromStars(was.toStars(v, *e), *e) - v) * k; if (spin == 0) return v; const double c = std::cos(spin), s = std::sin(spin); return {v.x * c - v.y * s, v.x * s + v.y * c, v.z}; }
     dvec3 point(dvec3 p) const { return turn(p) + shift * k; }
     void carry(Flight& f, dvec3* vel, bool loose = true) const { double core = e->gas() ? std::clamp((e->radius * .154 - length(f.pos)) / (e->radius * .098), 0., 1.) : 0; core = core * core * (3 - 2 * core); f.free = loose ? std::max(k, core) : 0; if (k <= 0) return; // przy środku planety nie ma „dołu”, więc kamera jest wolna jak w kosmosie
         const dvec3 look = turn(f.forward()), side = turn(f.right()); f.pos = point(f.pos); if (vel) *vel = turn(*vel); f.pose(look, side); }
@@ -48,7 +48,7 @@ struct Voyage {
     dvec3 star(double s, const Sky& sky) const {
         const dvec3 ca = sky.place(*a), cb = sky.place(*b), way = normalize(cb - ca); const double h0 = at(rise, s), h1 = at(fall, total - s); double u = std::clamp((s - half + 45) / 90, 0., 1.); u = u * u * u * (u * (u * 6 - 15) + 10);
         const dvec3 A = ca + lean(sky.toStars(da, *a), way, h0) * (ha + h0), B = cb + lean(sky.toStars(db, *b), way * -1, h1) * (hb + h1); dvec3 p = A * (1 - u) + B * u;
-        if (a != &JUPITER && b != &JUPITER && ((a->id > 3 && !a->star()) || (b->id > 3 && !b->star()))) { const dvec3 q = p - sky.place(JUPITER); const double d = length(q), R = JUPITER.radius; double w = std::clamp((3.2e8 - d) / 1.8e8, 0., 1.); w = w * w * (3 - 2 * w); p = p + (d > 1 ? q * (1 / d) : dvec3{0, 0, 1}) * (w * (std::hypot(d, 1.7 * R) - d)); } // Jowisz bywa na drodze: tor go omija
+        for (const Planet* m : {a, b}) if (const Planet& J = hostOf(*m); m->moonlet() && a != &J && b != &J) { const dvec3 q = p - sky.place(J); const double d = length(q), R = J.radius; double w = std::clamp((3.2e8 - d) / 1.8e8, 0., 1.); w = w * w * (3 - 2 * w); p = p + (d > 1 ? q * (1 / d) : dvec3{0, 0, 1}) * (w * (std::hypot(d, (J.id == 9 ? 2.5 : 1.7) * R) - d)); if (hostOf(*a).id == hostOf(*b).id && a->moonlet() && b->moonlet()) break; } // Jowisz albo Saturn z pierścieniami bywa na drodze: tor go omija
         return p;
     }
     // Zwraca, czy w tej klatce zmienił się świat.
@@ -61,6 +61,6 @@ struct Voyage {
         if (there && left < 60) { const double q = std::clamp(1 - left / 60, 0., 1.); aim = normalize(aim * (1 - q * .7) + (goal.heading - up * .35) * q * .7); }
         dvec3 flat = aim - up * dot(aim, up); double pitch = std::asin(std::clamp(dot(aim, up), -1., 1.)); if (length(flat) > .05) flat = normalize(flat) * (1 - ending) + goal.heading * ending; else flat = there ? goal.heading : f.heading; flat = flat - up * dot(flat, up);
         if (length(flat) > 1e-3) { dvec3 n = f.heading + (normalize(flat) - f.heading) * k; n = n - up * dot(n, up); if (length(n) > 1e-3) f.heading = normalize(n); } f.pitch = std::clamp(f.pitch + (pitch * (1 - ending) + goal.pitch * ending - f.pitch) * k, -Flight::MAX_PITCH, Flight::MAX_PITCH);
-        r.nose = 1; r.feel(e, f, (length(r.vel) - old) / dt * 1.2, dt); if (moved) r.push = 0; if (t >= total) { on = false; f.pos = goal.pos; r.stop(); r.grounded = e.clearance(f.pos) < Flight::EYE + .5; } return moved;
+        if (there && goal.roll != 0) f.roll = goal.roll * ending * ending * (3 - 2 * ending); r.nose = 1; r.feel(e, f, (length(r.vel) - old) / dt * 1.2, dt); if (moved) r.push = 0; if (t >= total) { on = false; f.pos = goal.pos; r.stop(); r.grounded = e.clearance(f.pos) < Flight::EYE + .5; } return moved;
     }
 };

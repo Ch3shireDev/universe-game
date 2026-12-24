@@ -10,8 +10,8 @@ layout(set=0, binding=0, scalar) uniform UB {
     vec3 drift, drift2; float day, season; vec3 prevPos, prevRight, prevUp, prevFwd; ivec2 prevRes, outRes; uint frame; int reset, clouds; float wind; int trees; vec4 storms[28], storms2[28]; vec3 lightX, lightY; vec2 lightOff; float lightSpan; vec2 farOff; float farSpan; int cities; CityFrame city[4];
       // osie planety w układzie kamery; wysokość gruntu pod kamerą
     vec3 sun; float Rt; vec3 starE; float exposure; vec3 starN; float top; vec3 starU; int air;
-    vec3 rayleigh; float hazeScatter; vec3 ozone; float hazeExt; vec3 sunSeen; float mist; vec2 jitter, prevJitter; int taa, look; float bend, focus; vec2 prevTan; vec3 rushDir; float streak, heat, burst; vec3 oldTown; float oldOn; vec3 oldAxis; float wet, grime, rt; int cars; int world, plots, plotFrom; vec3 other[8]; float otherR[8]; vec3 otherAx[24]; int otherId[8]; ivec4 plot[8]; vec2 plotInfo[8]; vec4 camp[3]; vec4 sky1, sky2;   // pogoda przy kamerze: śnieg na ziemi, deszcz mm/h, sypiący śnieg mm/h, wiatr; zamieć, liście, przyspieszona droga opadu, jesień; opóźniona pora roku i kierunek
-    vec3 fall; float late, fallSign; vec4 visor, gas; float visorRun, sunSize, spotTurn, chill, crush, ember; vec3 core; float sense; vec4 bolt[3], swirl; vec4 dust, dustAt[8], dustIs[8], dustGo[8];   // Mars: pył poza burzami, pył nad kamerą, liczba burz, wiatr m/s; środki burz; promień m i grubość optyczna
+    vec3 rayleigh; float hazeScatter; vec3 ozone; float hazeExt; vec3 sunSeen; float mist; vec2 jitter, prevJitter; int taa, look; float bend, focus; vec2 prevTan; vec3 rushDir; float streak, heat, burst; vec3 oldTown; float oldOn; vec3 oldAxis; float wet, grime, rt; int cars; int world, plots, plotFrom; vec3 other[10]; float otherR[10]; vec3 otherAx[30]; int otherId[10]; ivec4 plot[8]; vec2 plotInfo[8]; vec4 camp[3]; vec4 sky1, sky2;   // pogoda przy kamerze: śnieg na ziemi, deszcz mm/h, sypiący śnieg mm/h, wiatr; zamieć, liście, przyspieszona droga opadu, jesień; opóźniona pora roku i kierunek
+    vec3 fall; float late, fallSign; vec4 visor, gas; float visorRun, sunSize, spotTurn, chill, crush, ember; vec3 core; float sense; vec4 bolt[3], swirl, ring; vec3 walk; vec4 dust, dustAt[8], dustIs[8], dustGo[8];   // Mars: pył poza burzami, pył nad kamerą, liczba burz, wiatr m/s; środki burz; promień m i grubość optyczna
       // world: 0 Ziemia, 1 Księżyc; other: środek drugiego ciała względem kamery i jego osie; plot: lądowiska (ściana, x, y, najniższy punkt)
    
     Box box[8]; Quad quad[24];
@@ -86,7 +86,8 @@ bool block(Box b, vec3 from, vec3 d, inout float t, inout vec3 col) {
     if (t0 <= 0.) return false;                        // kamera w środku bryły
     float z = o.z + v.z * t0;
     float band = (int(floor(z / b.h * 10.)) & 1) == 0 ? 1. : .78;   // podziałka co 1/10 wysokości
-    n = normalize(n); vec3 N = b.ax * n.x + b.ay * n.y + b.az * n.z; float mu = dot(b.az, U.sun), zh = max(z, 0.);
+    n = normalize(n); vec3 N = normalize(b.ax * n.x + b.ay * n.y + b.az * n.z); if (b.color.r < 0.) { col = N; t = t0; return true; }   // Monolit: barwę liczy scene.comp
+    float mu = dot(b.az, U.sun), zh = max(z, 0.);
     col = b.color * band * (sunlight(zh, mu) * max(dot(N, U.sun), 0.) + skylight(zh, mu) * (.5 + .5 * n.z) + NIGHT) / PI;
     t = t0;
     return true;

@@ -4,7 +4,7 @@
 #include "common.glsl"
 #include "ground.glsl"
 #include "jupiterlight.glsl"
-layout(set=0, binding=50) uniform sampler2D bodies[8];   // 4 Io: barwa i żar lawy, 5 Europa: jasność i rdzawy nalot soli
+layout(set=0, binding=50) uniform sampler2D bodies[11];   // 4 Io: barwa i żar lawy, 5 Europa: jasność i rdzawy nalot soli
 layout(location=0) in vec3 vPos; layout(location=1) in vec2 vLocal;
 layout(location=2) in vec3 vTu; layout(location=3) in vec3 vTv; layout(location=4) flat in uint vPatch;
 layout(location=0) out vec4 outColor; layout(location=1) out vec2 outDist; layout(location=2) out vec4 outDirect; layout(location=3) out vec4 outAmb;
@@ -14,13 +14,13 @@ float plates(Spot c) {
     return smoothstep(.055, .008, b - a);
 }
 void main() {
-    Patch q = patches[vPatch]; Spot s = Spot(q.face, q.level + 6u, q.x, q.y, vLocal.x, vLocal.y); float dist = length(vPos); vec3 v = -vPos / dist, up = normalize(vPos + vec3(0, 0, U.R + U.h)); bool io = U.world == 4; float M = io ? IO_M : U.world == 5 ? EUROPA_M : U.world == 6 ? GANYMEDE_M : CALLISTO_M;
+    Patch q = patches[vPatch]; Spot s = Spot(q.face, q.level + 6u, q.x, q.y, vLocal.x, vLocal.y); float dist = length(vPos); vec3 v = -vPos / dist, up = normalize(vPos + vec3(0, 0, U.R + U.h)); bool io = U.world == 4; float M = io ? IO_M : U.world == 5 ? EUROPA_M : U.world == 6 ? GANYMEDE_M : U.world == 10 ? IAPETUS_M : CALLISTO_M;
     float px = dist * 2. * U.ty / float(U.res.y) / sqrt(max(dot(v, up), .04)); Ground e = terrain(s, px * 1.3); vec3 n = normalize(cross(vTu + up * e.dx, vTv + up * e.dy)); if (dot(n, up) < 0.) n = -n;
     vec3 d = vec3(dot(up, U.axis[0]), dot(up, U.axis[1]), dot(up, U.axis[2])); vec2 uv = vec2(atan(d.y, d.x) / (2. * PI) + .5, .5 - asin(clamp(d.z, -1., 1.)) / PI);
     float steep = 1. - dot(n, up), grain = 0., blot = 0.; vec2 bump = vec2(0); vec3 albedo, glow = vec3(0); float gloss = 0., shore = 0.;
     // Szczegół drobniejszy niż piksel mapy: plamy od kilometra do metrów i ziarno pod nogami.
-    for (uint k = 11u; k <= 17u; k += 2u) { float w = 1. - smoothstep(.25, .8, px * float(1u << k) / M); if (w <= 0.) break; blot += noise(toLevel(s, k)).x * w * .5; }
-    for (uint k = 20u; k <= 28u; k += 2u) { float w = 1. - smoothstep(.2, .55, px * float(1u << k) / M); if (w <= 0.) break; vec3 g = noise(toLevel(s, k)) * w; grain += g.x * .07; bump += g.yz * (io ? .10 : .07); }
+    uint fine = U.world == 10 ? 24u : 28u; for (uint k = 11u; k <= 17u; k += 2u) { float w = 1. - smoothstep(.25, .8, px * float(1u << k) / M); if (w <= 0.) break; blot += noise(toLevel(s, k)).x * w * .5; }
+    for (uint k = 20u; k <= fine; k += 2u) { float w = 1. - smoothstep(.2, .55, px * float(1u << k) / M); if (w <= 0.) break; vec3 g = noise(toLevel(s, k)) * w; grain += g.x * .07; bump += g.yz * (io ? .10 : .07); }
     float crumb = 0.; for (uint k = 18u; k <= 24u; k += 2u) { float w = 1. - smoothstep(.2, .7, px * float(1u << k) / M); if (w <= 0.) break; crumb += noise(toLevel(s, k)).x * w * .55; }
     float rag = blot * .7 + crumb;   // poszarpanie od kilometra do decymetrów: bez niego brzegi plam wyglądały jak namalowane
     if (io) {
@@ -37,6 +37,11 @@ void main() {
     } else if (U.world == 6) {   // Ganimedes: jasny lód i stare, ciemne pustkowia; świeże kratery i strome stoki odsłaniają czysty lód
         vec4 m = textureLod(bodies[6], uv, max(log2(px * 8192. / (4. * M)) + .2, 0.)); vec3 pure = mix(vec3(.60, .60, .585), vec3(.56, .63, .70), smoothstep(.1, .5, steep)); albedo = mix(vec3(dot(m.rgb, vec3(.3, .55, .15))), m.rgb, .72) * .85 * (1. + .20 * rag + grain * .9);
         float bare2 = clamp(smoothstep(.05, .30, steep) * (.25 + .55 * m.a) + .45 * e.rel * (.4 + .6 * m.a) + .25 * smoothstep(.25, .9, rag) * m.a, 0., .85); albedo = mix(albedo, pure * (1. + .10 * rag + grain * .5), bare2); albedo *= 1. - .30 * smoothstep(.02, .0, steep) * smoothstep(-.2, .5, -rag) * (1. - m.a); albedo *= clamp(1. + .38 * e.mount, .55, 1.2); gloss = .035 * m.a * smoothstep(.0, .5, blot);   // na dnie bruzd zbiera się ciemny pył
+    } else if (U.world == 10) {   // Japet: czysty lód i pył czarny jak smoła. Granica jest ostra, bo ciemny grunt się grzeje, lód z niego paruje i osiada tam, gdzie już jest jasno
+        vec2 m = textureLod(bodies[9], uv, max(log2(px * 8192. / (4. * M)) + .2, 0.)).rg; float ice = clamp(m.y + (rag * .55 + .35 * dot(n - up, U.axis[2]) * sign(d.z)) * (1. - abs(2. * m.y - 1.)) * 1.4, 0., 1.), l = m.x * m.x, k = clamp(l / mix(.062, .62, m.y), .5, 1.6); ice = smoothstep(.30, .70, ice);
+        vec3 eye = vec3(.313912, .938174, .146083) - d; eye -= d * dot(eye, d); vec3 e1 = normalize(vec3(-d.y, d.x, 0.)); float oval = length(vec2(dot(eye, e1) / .030, dot(eye, cross(d, e1)) / .019)) + rag * .03;   // Oko Japeta z powieści Clarke'a: biały owal z czarną kropką pośrodku. Tu wymyślony, półosie 22 i 14 km
+        float eye2 = 1. - smoothstep(.985, 1.015, oval); ice = max(ice, eye2);
+        vec3 dust = vec3(.068, .050, .036) * (1. + .30 * rag + grain * 1.5), pure = mix(vec3(.64, .625, .59), vec3(.60, .64, .68), smoothstep(.15, .6, steep)) * mix(.66, 1.22, eye2) * mix(k, 1., eye2) * (1. + .10 * rag + grain * .7); pure *= 1. - .45 * smoothstep(.02, .0, steep) * smoothstep(.35, .75, -rag) * (1. - eye2); dust = mix(dust, dust * 3.2, .5 * e.rel * smoothstep(.55, .95, e.rel)); albedo = mix(dust, pure, ice); gloss = .02 * ice * smoothstep(.0, .5, blot);
     } else if (U.world == 7) {   // Kallisto: lód przykryty ciemnym pyłem, który zsunął się z iglic i grani
         vec2 m = textureLod(bodies[7], uv, max(log2(px * 8192. / (4. * M)) + .2, 0.)).rg; vec3 dust = vec3(.42, .365, .30) * m.x * (1. + .24 * rag + grain * 1.2), pure = mix(vec3(.62, .595, .56), vec3(.55, .59, .63), smoothstep(.15, .6, steep)) * (1. + .14 * rag + grain);
         float bare2 = clamp(max(e.mount * (.25 + .75 * smoothstep(-.45, .55, rag * 1.4 + .35 * steep)), smoothstep(.09, .34, steep) * .75) + .55 * m.y * smoothstep(-.3, .6, rag) + .30 * e.rel, 0., .92); albedo = mix(dust * (1. - .25 * smoothstep(.02, .0, steep)), pure, bare2);

@@ -61,6 +61,7 @@ void main() {
         Ground e = terrain(s, px);
         float c; int i; vec2 uv; if (U.cities > 0 && cityGround(pos, px, c, i, uv) > .5) vis = 1.;   // w mieście nie ma gór, a szum z mapy świata rzucałby tu fałszywy cień
         else vis = sunVisible(s, max(e.h, 0.), px, mix(.12, 1.7, e.mount), up, tu, tv);
+        if (vis > 0. && U.world != 0 && U.boxes > 0 && shadowed(pos)) vis = 0.;   // cień Monolitu
         if (vis > 0.) vis *= cloudShadow(pos, max(e.h, 0.), px * 2.);
     }
     imageStore(shadeI, g, vec4(vis, ao, clear, rim));

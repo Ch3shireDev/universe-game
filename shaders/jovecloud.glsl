@@ -3,11 +3,11 @@ const float JTOP = 34e3, JLOW = -72e3, JWALL = 150e3;   // JWALL: dokąd sięga 
 struct Site { vec3 map; float zone, hot, rim, along; vec3 at, gRim, gAlong; };   // rim: metry od ściany Plamy (ujemne w środku), along: metry wzdłuż niej; dalej punkt odniesienia i gradienty, bo liczymy to rzadziej niż gęstość
 // zone: jasny pas (gruby pokład), hot: „gorąca plama”, sucha dziura aż do dna, w jaką wpadła sonda Galileo
 Site joveSite(vec3 p) {
-    vec3 x = p + vec3(0, 0, U.R + U.h), d = normalize(vec3(dot(x, U.axis[0]), dot(x, U.axis[1]), dot(x, U.axis[2]))); float la = degrees(asin(clamp(d.z, -1., 1.))), lo = degrees(atan(d.y, d.x)), co = max(cos(radians(la)), .03); vec3 m = vec3(0);
-    for (int k = 0; k < 2; k++) { float f = fract(U.gas.w + .5 * float(k)), w = 1. - abs(2. * f - 1.), t = (f - .5) * FLOW_DAYS * 86400.; if (w > .02) m += w * joveMap(vec2(lo - joveWind(la) * t / (71.4e6 * co) * 57.29578, la), 0.); }
+    vec3 x = p + vec3(0, 0, GR + GH), d = normalize(vec3(dot(x, U.axis[0]), dot(x, U.axis[1]), dot(x, U.axis[2]))); float la = degrees(asin(clamp(d.z, -1., 1.))), lo = degrees(atan(d.y, d.x)), co = max(cos(radians(la)), .03); vec3 m = vec3(0);
+    for (int k = 0; k < 2; k++) { float f = fract(U.gas.w + .5 * float(k)), w = 1. - abs(2. * f - 1.), t = (f - .5) * FLOW_DAYS * 86400.; if (w > .02) m += w * joveMap(vec2(lo - (ringed ? saturnWind(la) * 1.18 : joveWind(la)) * t / (71.4e6 * co) * 57.29578, la), 0.); }
     vec2 s = vec2((mod(lo - SPOT.x + 180., 360.) - 180.) * cos(radians(SPOT.y)), la - SPOT.y), e = s / SPOT_SIZE, g = e / SPOT_SIZE; float r = max(length(e), .02); g /= r;
     float rim = (r - 1.) * 1.245e6 / max(length(g), .02), along = atan(e.y, e.x) * 8198277.; vec2 ga = vec2(-e.y / SPOT_SIZE.x, e.x / SPOT_SIZE.y) / (r * r) * 6.585;   // obwód to 393 kafle szumu, więc wzór domyka się bez szwu
-    float l = dot(m, vec3(.3, .55, .15)), pole = smoothstep(62., 74., abs(la)); m = mix(m, vec3(.30, .33, .36), pole); return Site(m, mix(smoothstep(.20, .52, l), .45, pole), smoothstep(.015, .09, m.b - m.r) * (1. - smoothstep(.34, .55, l)) * (1. - pole), rim, along, turn(p) + U.drift, turn(vec3(g / max(length(g), 1e-6), 0)), turn(vec3(ga, 0)));
+    if (ringed) { rim = 1e9; } float l = dot(m, vec3(.3, .55, .15)), pole = smoothstep(62., 74., abs(la)); m = mix(m, vec3(.30, .33, .36), ringed ? 0. : pole); return Site(m, mix(smoothstep(.20, .52, l), .45, pole), smoothstep(.015, .09, m.b - m.r) * (1. - smoothstep(.34, .55, l)) * (1. - pole) * (ringed ? 0. : 1.), rim, along, turn(p) + (U.drift * GK), turn(vec3(g / max(length(g), 1e-6), 0)), turn(vec3(ga, 0)));
 }
 float jshape(vec3 q, float tile, float size) { return textureLod(shapeT, q / tile, log2(max(size * 128. / tile, 1.))).r - .54; }
 // Wielka Czerwona Plama z bliska. Wokół niej naprawdę leży cieplejszy pas z rzadszymi chmurami; za nim wyrastają piętra wiru. Wir jest prawdziwy, a wysokość (ok. 100 km zamiast kilku) i tempo (ok. 45 razy) podkręcone, żeby było go widać.
@@ -38,19 +38,19 @@ vec3 joveDensity(vec3 q, float h, Site s, float size) {
     vec3 d = clamp((n - (1. - loc * .88)) / vec3(.30, .26, .20), 0., 1.); return d * vec3(1.0e-3, .9e-3, 2.6e-3) + wall;
 }
 const vec3 BOLT = vec3(.72, .84, 1.12);
-vec3 boltLight(vec3 p) { vec3 s = vec3(0); for (int i = 0; i < 3; i++) if (U.bolt[i].w > 0.) { vec3 r = p - U.bolt[i].xyz; float d2 = dot(r, r); s += BOLT * U.bolt[i].w * exp(-sqrt(d2) / 34e3) / (1. + d2 / 6.4e7); } return s; }
+vec3 boltLight(vec3 p) { vec3 s = vec3(0); for (int i = 0; i < 3; i++) if (U.bolt[i].w > 0.) { vec3 r = p - U.bolt[i].xyz * GK; float d2 = dot(r, r); s += BOLT * U.bolt[i].w * exp(-sqrt(d2) / 34e3) / (1. + d2 / 6.4e7); } return s; }
 float hgj(float c, float g) { return (1. - g * g) / (4. * PI * pow(1. + g * g - 2. * g * c, 1.5)); }
 // Marsz przez piętra. Zwraca światło i prześwit; far: średnia odległość tego, co widać.
 vec4 joveClouds(vec3 d, float jitter, float pix, out float far) {
-    float aa, bb, a = U.gas.z, cc = U.gas.x; joveRay(d, aa, bb); vec4 sum = vec4(0, 0, 0, 1); far = 1e6; float t0 = 0., t1 = 1.1e6;
+    float aa, bb, a = (U.gas.z * GK), cc = (U.gas.x * GK * GK); joveRay(d, aa, bb); vec4 sum = vec4(0, 0, 0, 1); far = 1e6; float t0 = 0., t1 = 1.1e6;
     #define SHELL(H) (bb * bb - aa * (cc - (H) * (2. * a + (H))))
     Site s = joveSite(vec3(0)); float up = SHELL(s.rim < 2e6 && s.rim > -3.6e6 ? JWALL : JTOP); if (up <= 0.) return sum; up = sqrt(up); t0 = max((-bb - up) / aa, 0.); t1 = min(t1, (-bb + up) / aa); float lo = SHELL(JLOW); if (lo > 0.) { lo = sqrt(lo); float n0 = (-bb - lo) / aa, n1 = (-bb + lo) / aa; if (n0 > t0) t1 = min(t1, n0); else if (n1 > t0) t0 = n1; } if (t1 <= t0) return sum;
-    float t = t0, weight = 0., c = dot(d, U.sun), ph = mix(hgj(c, .70), hgj(c, -.2), .4); far = 0.; vec3 up0 = vec3(0, 0, U.R + U.h);
+    float belt = ringed ? ringShade(vec3(0, 0, U.R + U.h), U.axis[2], U.sun, 2e5) : 1.; float t = t0, weight = 0., c = dot(d, U.sun), ph = mix(hgj(c, .70), hgj(c, -.2), .4); far = 0.; vec3 up0 = vec3(0, 0, GR + GH);
     for (int i = 0; i < 150 && t < t1; i++) {
         float ds = 170. + (t - t0) * .030 + t * .008; ds = min(ds, t1 - t); vec3 p = d * (t + ds * jitter); float tt = t + ds * jitter; t += ds; float h = (aa * tt * tt + 2. * bb * tt + cc) / (2. * a); if ((i & 3) == 0) s = joveSite(p);
-        vec3 q = turn(p) + U.drift; float size = max(tt * pix, ds * .18); vec3 e = joveDensity(q, h, s, size); float ext = e.x + e.y + e.z; ext *= 1. - smoothstep(5e5, 1.05e6, tt); if (ext < 2e-6) continue;
+        vec3 q = turn(p) + (U.drift * GK); float size = max(tt * pix, ds * .18); vec3 e = joveDensity(q, h, s, size); float ext = e.x + e.y + e.z; ext *= 1. - smoothstep(5e5, 1.05e6, tt); if (ext < 2e-6) continue;
         float mu0 = dot(normalize(p + up0), U.sun), tau = 0., st = 900., l = 0.; if (mu0 > -.05 && h > -70e3) for (int k = 0; k < 5; k++) { vec3 o = U.sun * (l + st * .5); vec3 f = joveDensity(q + turn(o), h + mu0 * (l + st * .5), s, max(size, st * .4)); tau += (f.x + f.y + f.z) * st; l += st; st *= 2.3; }
-        float high = h + max(mu0, .1) * l; vec3 light = joveLight(h) * smoothstep(-.04, .10, mu0), sun = light / max(joveLight(h).g, 1e-9) * joveLight(min(high, 12e3)).g; float y = 0., b1 = 1., b2 = 1.; for (int k = 0; k < 3; k++) { y += b1 * mix(.08, ph, b2) * exp(-tau * b2); b1 *= .60; b2 *= .36; }
+        float high = h + max(mu0, .1) * l; vec3 light = joveLight(h) * smoothstep(-.04, .10, mu0) * belt, sun = light / max(joveLight(h).g, 1e-9) * joveLight(min(high, 12e3)).g; float y = 0., b1 = 1., b2 = 1.; for (int k = 0; k < 3; k++) { y += b1 * mix(.08, ph, b2) * exp(-tau * b2); b1 *= .60; b2 *= .36; }
         float away = smoothstep(6e4, 5e5, tt); vec3 tint = joveTint(s.map) * 1.25; tint *= mix(vec3(1), vec3(1.16, .74, .56), .85 * smoothstep(1.2e5, -4e4, s.rim) * smoothstep(-6e6, -5e5, s.rim));   // z daleka barwy zlewają się z mapą, żeby bryły nie były białą wyspą na pokładzie
         vec3 alb = (e.x * mix(mix(vec3(.90, .87, .80), tint * 1.1, .62), tint, away) + e.y * mix(vec3(.66, .40, .21), tint * .8, away) + e.z * vec3(.80, .84, .88)) / max(e.x + e.y + e.z, 1e-9);
         vec3 col = alb * (sun * y * 2.3 + light * .115 * (.55 + .45 * exp(-tau * .25)) + boltLight(p) * .20 + NIGHT * .02); float tr = exp(-ext * ds), k = sum.a * (1. - tr); sum.rgb += col * k; far += tt * k; weight += k; sum.a *= tr; if (sum.a < .006) { sum.a = 0.; break; }

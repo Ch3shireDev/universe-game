@@ -62,11 +62,14 @@ struct Sky {
     }
     dvec3 marsStars() const { return orbit({1.52371034, .00001847, .09339410, .00007882, 1.84969142, -.00813131, -4.55343205, 19140.30268499, -23.94362959, .44441088, 49.55953891, -.29257343}); }
     dvec3 jupiterStars() const { return orbit({5.20288700, -.00011607, .04838624, -.00013253, 1.30439695, -.00183714, 34.39644051, 3034.74612775, 14.72847983, .21252668, 100.47390909, .20469106}); }
+    dvec3 saturnStars() const { return orbit({9.53667594, -.00125060, .05386179, -.00050991, 2.48599187, .00193609, 49.95424423, 1222.49362201, 92.59887831, -.41897216, 113.66242448, -.28867794}); }
     static void poleAxes(double ra, double de, double w, dvec3 (&ax)[3]) { const dvec3 z{std::cos(de) * std::cos(ra), std::cos(de) * std::sin(ra), std::sin(de)}, node{-std::sin(ra), std::cos(ra), 0}, side = cross(z, node); ax[0] = node * std::cos(w) + side * std::sin(w); ax[1] = cross(z, ax[0]); ax[2] = z; }
     void axes(const Planet& e, dvec3 (&ax)[3]) const {
         if (e.id == 0) { ax[0] = toStars(dvec3{1, 0, 0}); ax[1] = toStars(dvec3{0, 1, 0}); ax[2] = {0, 0, 1}; } else if (e.id == 1) moonAxes(ax);
         else if (e.id == 3) { const double T = days / 36525; poleAxes(radians(268.056595 - .006499 * T), radians(64.495303 + .002413 * T), radians(std::fmod(284.95 + 870.536 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); } // System III: obrót pola magnetycznego, 9 h 55 min
         else if (e.star()) { poleAxes(radians(286.13), radians(63.87), radians(std::fmod(84.176 + 14.1844 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); } // IAU: obrót na szerokości plam, ok. 25 dni
+        else if (e.id == 9) { const double T = days / 36525; poleAxes(radians(40.589 - .036 * T), radians(83.537 - .004 * T), radians(std::fmod(38.90 + 810.7939024 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); } // IAU: 10 h 39 min
+        else if (e.id == 10) { const double T = days / 36525; poleAxes(radians(318.16 - 3.949 * T), radians(75.03 - 1.143 * T), radians(std::fmod(355.2 + 4.5379572 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); }
         else if (e.id >= 4) jovianAxes(e.id, ax);
         else { const double T = days / 36525; poleAxes(radians(317.68143 - .1061 * T), radians(52.88650 - .0609 * T), radians(std::fmod(176.630 + 350.89198226 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); } // IAU 2000
     }
@@ -80,7 +83,9 @@ struct Sky {
         dvec3 ax[3]; jovianAxes(id, ax); const double t = days + 8544.5, l1 = radians(std::fmod(106.07719 + 203.488955790 * t, 360)), l2 = radians(std::fmod(175.73161 + 101.374724735 * t, 360)), l3 = radians(std::fmod(120.55883 + 50.317609207 * t, 360)), l4 = radians(std::fmod(84.44459 + 21.571071177 * t, 360)), p3 = radians(188.1840 + .00712734 * t), p4 = radians(335.2868 + .00184 * t);
         const double off = id == 4 ? -.478 + .47259 * std::sin(2 * (l1 - l2)) : id == 5 ? -1.530 + 1.06476 * std::sin(2 * (l2 - l3)) : id == 6 ? -2.377 + .16490 * std::sin(l3 - p3) + .09081 * std::sin(l3 - l4) - .06907 * std::sin(l2 - l3) : .799 + .84287 * std::sin(l4 - p4), a = radians(off);
         return jupiterStars() - (ax[0] * std::cos(a) + ax[1] * std::sin(a)) * ORBITS[id - 4]; }
-    dvec3 place(const Planet& e) const { return e.id == 0 ? dvec3{} : e.id == 1 ? moonStars() : e.id == 2 ? marsStars() : e.id == 3 ? jupiterStars() : e.star() ? sunStars() : jovianStars(e.id); } // środek ciała w osiach nieba, od środka Ziemi
+    // Japet jest zwrócony do Saturna jedną stroną, ale orbita jest lekko eliptyczna, więc Saturn kołysze się na niebie o 3,3 stopnia. Liczby dopasowane do efemeryd JPL Horizons z lat 2026-2027: błąd do 0,1 stopnia i 2 tys. km.
+    dvec3 iapetusStars() const { dvec3 ax[3]; axes(IAPETUS, ax); const double M = radians(std::fmod(25.97 + 4.5379572 * days, 360)), a = radians(-2.69334 - 3.30301 * std::sin(M)); return saturnStars() - (ax[0] * std::cos(a) + ax[1] * std::sin(a)) * (3'562'334e3 * (1 + .0287983 * std::cos(M))); }
+    dvec3 place(const Planet& e) const { if (e.id == 9) return saturnStars(); if (e.id == 10) return iapetusStars(); return e.id == 0 ? dvec3{} : e.id == 1 ? moonStars() : e.id == 2 ? marsStars() : e.id == 3 ? jupiterStars() : e.star() ? sunStars() : jovianStars(e.id); } // środek ciała w osiach nieba, od środka Ziemi
     // To samo dla dowolnego świata: wektor z jego osi do osi nieba i z powrotem, kierunek Słońca, położenie jednego świata względem drugiego.
     dvec3 toStars(dvec3 v, const Planet& e) const { dvec3 a[3]; axes(e, a); return a[0] * v.x + a[1] * v.y + a[2] * v.z; }
     dvec3 fromStars(dvec3 v, const Planet& e) const { dvec3 a[3]; axes(e, a); return {dot(v, a[0]), dot(v, a[1]), dot(v, a[2])}; }
