@@ -147,7 +147,7 @@ Każdy kończy się działającą grą. Szacunki to tokeny Claude'a i czas pracy
 | **J3. Ciemność i żar** (zrobione) | akty 5–6, pęknięcia i żar na szybie, tempo zejścia | 50–70 tys. | 25–35 min |
 | **J4. Metal i środek** (zrobione) | akt 7, obraz z czujników, nieważkość, powrót | 50–80 tys. | 25–40 min |
 | **J5. Io i Europa** (zrobione) | dwa księżyce z lądowaniem | 80–110 tys. | 35–50 min |
-| **J6. Ganimedes i Kallisto** | dwa następne, prościej, bo mechanizmy już będą | 40–60 tys. | 20–30 min |
+| **J6. Ganimedes i Kallisto** (zrobione) | dwa następne, prościej, bo mechanizmy już będą | 40–60 tys. | 20–30 min |
 
 Polecam tę kolejność. J1 jest potrzebny do wszystkiego, a J2 to najmocniejszy obraz. Księżyce (J5) nie zależą od J2–J4, więc można je przesunąć zaraz po J1.
 

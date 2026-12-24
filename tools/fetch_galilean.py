@@ -12,6 +12,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
 import cv2, numpy as np
+from scipy.spatial import cKDTree
 
 OUT = Path(__file__).resolve().parent.parent / "assets"; N = 4096; CURL = ["curl", "-4", "-sSfL", "--retry", "3", "-m", "600", "-A", "Mozilla/5.0"]
 MAPS = "https://planetarymaps.usgs.gov/mosaic/"; NAMES = "https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/"
@@ -32,9 +33,20 @@ def names(z):                                                          # tabela 
         out.append((d["name"], d["type"].split(",")[0], float(d["center_lat"]), float(d["center_lon"]), float(d["diameter"] or 0)))
     return out
 def smooth(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
-def cloud(rng, shape, cells):                                          # gładki szum -1..1, bez szwu na 180. południku
-    h, w = shape; g = rng.uniform(-1, 1, (max(cells // 2, 2), cells)).astype(np.float32); g = np.concatenate([g[:, -2:], g, g[:, :2]], 1); k = w / cells
-    x = (np.arange(w, dtype=np.float32) + .5) / k + 1.5; y = (np.arange(h, dtype=np.float32) + .5) / h * g.shape[0] - .5; return cv2.remap(g, np.tile(x, (h, 1)), np.tile(y[:, None], (1, w)), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+def cloud(rng, shape, cells):                                          # gładki szum -1..1 liczony na kuli: na prostokątnej mapie ściskał się na biegunie w gwiazdę
+    H, W = shape; T = 64; k = max(1, W // (cells * 8)); h, w = H // k, W // k; rng = np.random.default_rng(int(abs(rng.uniform(-1, 1, (max(cells // 2, 2), cells))[0, 0]) * 1e9)); g = rng.uniform(-1, 1, (T, T, T)).astype(np.float32); turn = np.linalg.qr(rng.normal(size=(3, 3)))[0] * cells / 6.2832; off = rng.uniform(0, T, 3) + 4096 * T
+    lo = (np.arange(w) + .5) / w * 2 * np.pi - np.pi; la = np.pi / 2 - (np.arange(h) + .5) / h * np.pi; out = np.empty((h, w), np.float32)
+    def rows(a):
+        c = np.cos(la[a:a+64])[:, None]; v = (c * np.cos(lo), c * np.sin(lo), np.sin(la[a:a+64])[:, None] + 0 * lo); I, F = [], []
+        for q in range(3): p = v[0] * turn[q, 0] + v[1] * turn[q, 1] + v[2] * turn[q, 2] + off[q]; i = p.astype(np.int64); f = (p - i).astype(np.float32); I.append(i % T); F.append(f * f * (3 - 2 * f))
+        flat, sm = g.ravel(), 0.
+        for n in range(8):
+            at = 0; m = 1.
+            for q in range(3): b = n >> q & 1; at = at * T + (I[q] + b) % T; m = m * (F[q] if b else 1 - F[q])
+            sm = sm + flat.take(at) * m
+        out[a:a+64] = sm * 1.35
+    with ThreadPoolExecutor(8) as p: list(p.map(rows, range(0, h, 64)))
+    return out if k == 1 else cv2.resize(np.concatenate([out[:, -2:], out, out[:, :2]], 1), (W + 4 * k, H), interpolation=cv2.INTER_CUBIC)[:, 2*k:2*k+W]
 class Spot:                                                            # okolica jednego miejsca: wycinek mapy i odległości w km na wschód i północ
     def __init__(s, shape, R, lat, lon, reach):
         H, W = shape; s.k = np.pi * R / H; y = (90 - lat) / 180 * H; dy = reach / s.k; s.rows = np.arange(max(int(y - dy), 0), min(int(y + dy) + 1, H)); la = np.radians(90 - (s.rows + .5) / H * 180); co = np.maximum(np.cos(la), .06)
@@ -58,12 +70,16 @@ def save(name, magic, h, low, skin):
     with ThreadPoolExecutor(6) as p: faces = list(p.map(lambda f: face(m, f, low), range(6)))
     with open(d / "wysokosc.bin", "wb") as o: [o.write(f.tobytes()) for f in faces]
     (d / "barwa.bin").write_bytes(struct.pack("<4sII", magic, skin.shape[1], skin.shape[0]) + zlib.compress(np.ascontiguousarray(skin).tobytes(), 3)); print(f"{name}: wysokości {h.min():.0f} do {h.max():.0f} m, barwa {skin.shape}, {sum(x.stat().st_size for x in d.iterdir()) // 10**6} MB", flush=True)
-def poles(a, rows):                                                    # bieguny, których sondy nie widziały ostro: rozciągnięte smugi zastępuje średnia, coraz szersza ku biegunowi
-    H = a.shape[0]
-    for k in range(rows):
-        for y in (k, H - 1 - k):
-            w = (1 - k / rows) ** 1.5; a[y] = a[y] * (1 - w) + a[y].mean(0) * w
+def poles(a, rows):                                                    # bieguny, których sondy nie widziały ostro: mapa rozciąga tam piksel w promień, więc rozmywamy wzdłuż równoleżnika o tyle samo kilometrów, co w dół
+    H, W = a.shape[:2]; f = np.arange(W // 2 + 1); tall = cv2.GaussianBlur(a, (1, 61), 1, sigmaY=9); a = a.copy()
+    for k in range(rows * 3):
+        t = 1 - k / (rows * 3); s = 9 * t * t / np.sin((k + .5) / H * np.pi); low = np.exp(-.5 * (2 * np.pi * f / W * s) ** 2); low = low if a.ndim == 2 else low[:, None]
+        for y in (k, H - 1 - k): a[y] = a[y] * (1 - t) + tall[y] * t
+        for y in (k, H - 1 - k): a[y] = np.fft.irfft(np.fft.rfft(a[y], axis=0) * low, W, axis=0)
     return a
+
+def fill(hi, cells, amp, rng):                                         # przy samym biegunie rozmyte zdjęcie daje kręgi, więc drobne plamy są tam wymyślone
+    H = hi.shape[0]; keep = smooth(84, 72, np.abs(90 - (np.arange(H, dtype=np.float32) + .5) / H * 180))[:, None]; return hi * keep + (1 - keep) * (cloud(rng, hi.shape, cells) + .6 * cloud(rng, hi.shape, cells * 3)) * amp
 
 def io_moon(src):
     rng = np.random.default_rng(4); a = cv2.imread(str(src / "io.tif"), cv2.IMREAD_COLOR); assert a.shape == (5723, 11445, 3), a.shape; a = cv2.resize(a, (8192, 4096), interpolation=cv2.INTER_AREA)[..., ::-1].astype(np.float32); a = poles(a, 150)
@@ -88,7 +104,8 @@ def europa(src):
     rng = np.random.default_rng(5); a = cv2.imread(str(src / "europa.tif"), cv2.IMREAD_GRAYSCALE); assert a.shape == (9816, 19631), a.shape; a = cv2.resize(a, (12288, 6144), interpolation=cv2.INTER_AREA).astype(np.float32); a = np.roll(a, 6144, 1)   # u źródła środkiem jest 180. południk
     ok = cv2.erode((a > 6).astype(np.uint8), np.ones((9, 9))).astype(np.float32); ok[:110] = 0; ok[:, 6136:6152] = 0; soft = lambda q, s: cv2.resize(cv2.GaussianBlur(cv2.resize(q, (1536, 768), interpolation=cv2.INTER_AREA), (0, 0), s), (12288, 6144), interpolation=cv2.INTER_LINEAR)
     full = np.maximum(soft(ok, 5), 1e-3); low = soft(a * ok, 5) / full; hi = (a - low) * ok; dev = np.sqrt(np.maximum(soft(hi * hi, 5) / full, 1)); hi = hi / (dev + 5) * np.minimum(dev + 3, 14)   # kawałki mozaiki mają różny kontrast; tu wyrównany
-    wide = soft(ok * a, 24) / np.maximum(soft(ok, 24), 1e-3); low = low * np.clip(full * 1.2, 0, 1) + wide * (1 - np.clip(full * 1.2, 0, 1)); gap = 1 - ok; hi += gap * (cloud(rng, a.shape, 900) * 7 + cloud(rng, a.shape, 2600) * 5); a = poles(low + hi, 170)
+    wide = soft(ok * a, 24) / np.maximum(soft(ok, 24), 1e-3); low = low * np.clip(full * 1.2, 0, 1) + wide * (1 - np.clip(full * 1.2, 0, 1)); lat = np.abs(90 - (np.arange(6144, dtype=np.float32) + .5) / 6144 * 180)[:, None]; seen = smooth(.55, .97, full) * ok; rich = seen * smooth(3, 8, dev / (dev + 5) * np.minimum(dev + 3, 14)) * smooth(85, 74, lat)   # rich: gdzie zdjęcia są dość ostre, żeby pokazać grzbiety; gdzie indziej je wymyślamy
+    made = (.30 - np.abs(cloud(rng, a.shape, 500))) * 20 + (.30 - np.abs(cloud(rng, a.shape, 1300))) * 16; hi = hi * seen; hi = poles(hi, 170) + made * (1 - rich); a = poles(low, 170) + hi
     line = np.clip(-cv2.GaussianBlur(hi, (0, 0), 1.1) / 14, -.6, 1); h = cloud(rng, a.shape, 60) * 120 + cloud(rng, a.shape, 300) * 60 + line * 130; stain = np.clip((150 - low) / 60, 0, 1) * .7 + np.clip(line, 0, 1) * .45
     for name, kind, la, lo, D in names(src / "europa.zip"):
         if kind == "Crater" or kind == "Large ringed feature":
@@ -114,14 +131,13 @@ def spots(hi, n, least):                                               # jasne p
 def scatter(rng, n): return np.degrees(np.arcsin(rng.uniform(-1, 1, n))), rng.uniform(-180, 180, n)
 
 def ganymede(src):
-    rng = np.random.default_rng(6); c = cv2.imread(str(src / "ganymede.tif"), cv2.IMREAD_COLOR); assert c.shape == (5760, 11520, 3), c.shape; low, hi, ok = level(cv2.cvtColor(c, cv2.COLOR_BGR2GRAY)); H, W = low.shape
-    lum = poles(low + hi, 110); mean = cv2.GaussianBlur(lum, (0, 0), 5); ice = smooth(98, 128, mean + 10 * cloud(rng, lum.shape, 500)); h = cloud(rng, lum.shape, 40) * 260 + cloud(rng, lum.shape, 200) * 120 - 250 * (1 - ice)
+    rng = np.random.default_rng(6); c = cv2.imread(str(src / "ganymede.tif"), cv2.IMREAD_COLOR); assert c.shape == (5760, 11520, 3), c.shape; low, hi, ok = level(cv2.cvtColor(c, cv2.COLOR_BGR2GRAY)); H, W = low.shape; hi = fill(poles(hi, 110), 400, 9, rng)
+    lum = poles(low, 110) + hi; mean = cv2.GaussianBlur(lum, (0, 0), 5); ice = smooth(98, 128, mean + 10 * cloud(rng, lum.shape, 500)); h = cloud(rng, lum.shape, 40) * 260 + cloud(rng, lum.shape, 200) * 120 - 250 * (1 - ice)
     # Bruzdy: jasny lód pocięty na setki pól, w każdym równoległe grzbiety w innym kierunku.
-    la, lo = scatter(rng, 1500); seed = np.ones((H // 4, W // 4), np.uint8); sy, sx = ((90 - la) / 180 * (H // 4)).astype(int).clip(0, H // 4 - 1), ((lo + 180) / 360 * (W // 4)).astype(int) % (W // 4); seed[sy, sx] = 0; _, lab = cv2.distanceTransformWithLabels(seed, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
-    who = np.zeros(lab.max() + 1, np.int32); who[lab[sy, sx]] = np.arange(len(la)); gx, gy = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32)); wx, wy = cloud(rng, lum.shape, 130) * 26, cloud(rng, lum.shape, 130) * 26
-    f = who[cv2.remap(lab.astype(np.float32), ((gx + wx) % W) / 4 - .4, (gy + wy).clip(0, H - 1) / 4 - .4, cv2.INTER_NEAREST).astype(np.int32)]; lat, lon = 90 - (gy + .5) / H * 180, (gx + .5) / W * 360 - 180; dl = (lon - lo[f].astype(np.float32) + 180) % 360 - 180
-    e, n = np.radians(dl) * R_GA * np.cos(np.radians(la[f].astype(np.float32))), np.radians(lat - la[f].astype(np.float32)) * R_GA; t, gap, amp = rng.uniform(0, np.pi, len(la)).astype(np.float32), rng.uniform(8, 15, len(la)).astype(np.float32), rng.uniform(300, 700, len(la)).astype(np.float32)
-    u = (e * np.cos(t[f]) + n * np.sin(t[f]) + 3.2 * cloud(rng, lum.shape, 420)) / gap[f]; saw = 1 - 2 * np.abs(u - np.round(u)); groove = ice * amp[f] * (saw ** 1.4 * .75 + .25 * np.cos(u * 14.1 + 1)); h += cv2.GaussianBlur(groove.astype(np.float32), (0, 0), .7) - 90 * ice; del e, n, u, saw, gx, gy, dl
+    la, lo = scatter(rng, 1500); ball = lambda la, lo: np.stack([np.cos(np.radians(la)) * np.cos(np.radians(lo)), np.cos(np.radians(la)) * np.sin(np.radians(lo)), np.sin(np.radians(la)) + 0 * np.radians(lo)], -1).astype(np.float32); mid = ball(la, lo)
+    P = ball(90 - (np.arange(H)[:, None] + .5) / H * 180, (np.arange(W)[None] + .5) / W * 360 - 180); bend = np.stack([cloud(rng, lum.shape, 130) for _ in range(3)], -1) * .028   # podział i kierunki liczone na kuli, więc biegun niczym się nie wyróżnia
+    f = cKDTree(mid).query(P + bend, workers=-1)[1]; t, gap, amp = rng.uniform(0, np.pi, len(la)).astype(np.float32), rng.uniform(8, 15, len(la)).astype(np.float32), rng.uniform(300, 700, len(la)).astype(np.float32)
+    east = np.cross([0, 0, 1], mid); east /= np.linalg.norm(east, axis=1)[:, None]; way = (east * np.cos(t)[:, None] + np.cross(mid, east) * np.sin(t)[:, None]).astype(np.float32); u = (np.einsum("ijk,ijk->ij", P, way[f]) * R_GA + 3.2 * cloud(rng, lum.shape, 420) + 9 * cloud(rng, lum.shape, 110)) / gap[f]; saw = 1 - 2 * np.abs(u - np.round(u)); groove = ice * amp[f] * (.12 + .88 * smooth(-.55, .55, cloud(rng, lum.shape, 90) + .6 * cloud(rng, lum.shape, 300))) * (saw ** 1.4 * .75 + .25 * np.cos(u * 14.1 + 1)); h += cv2.GaussianBlur(groove.astype(np.float32), (0, 0), .7) - 90 * ice; del P, bend, u, saw
     for a in range(11):                                                # stare, ciemne pustkowia mają łukowate bruzdy po dawnym olbrzymim uderzeniu
         s = Spot(h.shape, R_GA, -18, 170 + 0 * a, 5200); k = np.abs(s.r + 60 * np.sin(s.a * 5) - (1500 + 260 * a)); h[s.at] -= 330 * (1 - ice[s.at]) * smooth(26, 6, k) * smooth(-.2, .4, np.sin(s.a * 9 + a * 2.1))
     for la1, lo1, g in spots(hi, 1500, 6): crater(h, R_GA, la1, lo1, 9 + 26 * rng.random() ** 2.5 + min(g, 30) * .3, 1, rng)
@@ -132,7 +148,7 @@ def ganymede(src):
     tint = np.float32([1.14, .99, .84]) * (1 - ice[..., None]) + np.float32([1.02, 1.0, .985]) * ice[..., None]; rgb = np.clip(k[..., None] ** 1.12 * 1.22 * tint * (own ** .22), 0, 1); save("ganymede", b"GABA", h, LOW_GK, np.concatenate([rgb, ice[..., None]], 2).__mul__(255).round().astype(np.uint8))
 
 def callisto(src):
-    rng = np.random.default_rng(7); a = cv2.imread(str(src / "callisto.tif"), cv2.IMREAD_GRAYSCALE); assert a.shape == (7569, 15138), a.shape; low, hi, ok = level(a); hi += (1 - ok) * cloud(rng, low.shape, 1500) * 9; low = low * .55 + low.mean() * .45; lum = poles(low + hi, 110)
+    rng = np.random.default_rng(7); a = cv2.imread(str(src / "callisto.tif"), cv2.IMREAD_GRAYSCALE); assert a.shape == (7569, 15138), a.shape; low, hi, ok = level(a); hi = fill(poles(hi + (1 - ok) * cloud(rng, low.shape, 1500) * 9, 110), 500, 7, rng); low = low * .55 + low.mean() * .45; lum = poles(low, 110) + hi
     h = cloud(rng, lum.shape, 40) * 420 + cloud(rng, lum.shape, 220) * 200
     for la1, lo1 in zip(*scatter(rng, 7500)): crater(h, R_KA, la1, lo1, 8 + 60 * rng.random() ** 4.5, .35 + .5 * rng.random(), rng)
     for la1, lo1, first, last, gap in ((14.7, 304., 340, 1900, 62), (32.2, 220.1, 190, 850, 48)):   # Valhalla i Asgard: dziesiątki pierścieni po uderzeniach, które przebiły lodową skorupę

@@ -6,6 +6,7 @@ struct Look { vec3 eye, sun; float k, top; };   // eye i sun w osiach ściany: w
 float band(float x, float a, float b, float w) { return clamp((x - a) / w + .5, 0., 1.) * clamp((b - x) / w + .5, 0., 1.); }
 float inside(vec2 p, vec2 lo, vec2 hi, vec2 w) { return band(p.x, lo.x, hi.x, w.x) * band(p.y, lo.y, hi.y, w.y); }
 float grit(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); uvec2 u = uvec2(ivec2(i) + 65536); return mix(mix(h1(u.x * 73u + u.y * 9176u), h1((u.x + 1u) * 73u + u.y * 9176u), f.x), mix(h1(u.x * 73u + (u.y + 1u) * 9176u), h1((u.x + 1u) * 73u + (u.y + 1u) * 9176u), f.x), f.y); }
+#include "signs.glsl"
 bool flipText = false; vec3 glassTint = vec3(1);   // odcień szyby: czyta go też odbicie w building.frag
 // Otwór okna. rise: wysokość łuku u góry, -1: okrągły świetlik.
 float opening(vec2 p, vec2 lo, vec2 hi, vec2 w, float rise) {
@@ -27,6 +28,11 @@ vec3 bricks(vec2 m, vec3 c, float w) {   // m: metry na ścianie
     return mix(c, mix(c * (.62 + .72 * r), vec3(.36, .34, .31), joint * .8), near);
 }
 
+// Język szyldów: 0 polski, 1 angielski, 2 słowa zrozumiałe wszędzie.
+uint signTongue() {
+    float la = degrees(asin(clamp(U.axis[2].z, -1., 1.))), lo = degrees(atan(U.axis[1].z, U.axis[0].z)); if (la > 49. && la < 55. && lo > 14.1 && lo < 24.2) return 0u;
+    return (la > 25. && la < 60. && lo > -130. && lo < -52.) || (la > 50. && la < 59. && lo > -10.7 && lo < 1.8) || (la < -10. && la > -48. && lo > 112.) ? 1u : 2u;
+}
 // uv: numer okna w poziomie i wysokość nad gruntem; dark: 0 dzień, 1 noc.
 Surface facade(vec2 uv, float height, float area, uint seed, float dark, Look L) {
     float r = h1(seed), r2 = h1(seed + 1u), r3 = h1(seed + 2u); Surface s; s.glow = vec3(0); s.lit = s.open = 1.; s.tilt = vec2(0);
@@ -118,8 +124,8 @@ Surface facade(vec2 uv, float height, float area, uint seed, float dark, Look L)
     s.glow = mix(vec3(1., .62, .28), vec3(.80, .88, 1.), tower ? .45 : step(.85, h1(cell + 9u)) * fade) * glass * lamp * dark * mix(vec3(1), cosy, fade) * (1. - .6 * film);
     if (shop && f.y > .8 && fade > 0.) {   // szyld nad witryną: każdy sklep zajmuje dwie osie, ma własną barwę, napis i czasem świeci
         float u2 = uv.x * .5 + h1(seed + 70u), sid = floor(u2); uint sk = seed + uint(int(sid) + 900) * 6151u; vec2 p = vec2((flipText ? 1. - fract(u2) : fract(u2)) * 6.4, (f.y - .83) * storey); float plate = band(p.x, .25, 6.15, fine) * band(p.y, .0, .50, fine) * step(.14, h1(sk + 1u)); vec3 back2 = joinery(h1(sk + 2u)) * 1.1, ink = dot(back2, vec3(.33)) > .22 ? vec3(.03, .03, .035) : mix(vec3(.75, .73, .68), vec3(.75, .52, .08), step(.7, h1(sk + 3u)));
-        float len = 1.6 + 2.6 * h1(sk + 4u), lx = (p.x - 3.2 + len * .5) / .27, li = floor(lx), ly = (p.y - .11) / .28; vec2 q = vec2(fract(lx) * 1.25, ly); uint lk = sk * 5u + uint(int(li) + 60) * 977u; float letter = 0.;
-        if (li >= 0. && lx < len / .27 && h1(lk + 9u) > .13 && ly > 0. && ly < 1. && q.x < 1.) { float e = max(fine / .28, .02); letter = band(q.x, .05, .28, e); letter = max(letter, step(.35, h1(lk + 1u)) * band(q.x, .72, .95, e)); letter = max(letter, step(.4, h1(lk + 2u)) * band(q.y, .80, 1., e)); letter = max(letter, step(.5, h1(lk + 3u)) * band(q.y, .40, .60, e)); letter = max(letter, step(.5, h1(lk + 4u)) * band(q.y, .0, .20, e)); }   // litery z losowych kresek: z ulicy czyta się to jak napis
+        uint word = signTongue() * 16u + (uint(int(sid) + 900) * 5u + (seed >> 7u) & 15u), many = signLength(word); float big = .78 + .24 * h1(sk + 4u), wide2 = .25 * big, len = float(many) * wide2, lx = (p.x - 3.2) / wide2 + float(many) * .5, letter = 0.;   // krok 5 z 16: ten sam sklep nie powtarza się w jednej pierzei
+        if (lx > 0. && lx < float(many)) { float e = clamp(fine / wide2 * 7., .10, .5); letter = smoothstep(.5 - e, .5 + e, glyphAt(signLetter(word, uint(lx)), vec2(fract(lx), 1. - (p.y - .25) / (.46 * big) - .5))); }
         letter = mix(.33 * band(p.x, 3.2 - len * .5, 3.2 + len * .5, fine) * band(p.y, .11, .39, fine), letter, 1. - smoothstep(.03, .08, fine)); vec3 sign = mix(back2 * (.75 + .35 * stain), ink, letter); s.albedo = mix(s.albedo, sign, plate * fade); s.glass *= 1. - plate; s.glow *= 1. - plate; s.glow += plate * dark * step(.45, h1(sk + 5u)) * mix(back2 * .5, ink * 1.8, letter);
     }
     return s;

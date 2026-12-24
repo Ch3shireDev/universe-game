@@ -266,7 +266,7 @@ struct LastView {
         u.prevPos = f3(fr.local(pos - f.pos)); u.prevRight = f3(fr.local(right)); u.prevUp = f3(fr.local(up)); u.prevFwd = f3(fr.local(fwd));
         u.prevTan[0] = tx; u.prevTan[1] = ty; tx = u.tx; ty = u.ty;
         // Skok w inne miejsce albo w inny czas: stare chmury do niczego się nie przydadzą.
-        u.reset = !any || length(pos - f.pos) > 2e4 + .3 * EARTH.clearance(f.pos) || std::abs(sky.days - days) > .02;
+        u.reset = !any || length(pos - f.pos) > 2e4 + .3 * std::max(HERE->clearance(f.pos), 0.) || std::abs(sky.days - days) > .02;
         pos = f.pos; right = r; up = v; fwd = w; days = sky.days; any = true;
     }
 };
