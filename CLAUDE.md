@@ -69,7 +69,7 @@ Część 3 dotyczy tylko tego repozytorium: w nowym projekcie zastąp ją własn
 Ziemia w skali 1:1, po której się lata: od ulicy po orbitę bez cięcia. Wizja, ramy, etapy i estymacje: `README.md`.
 
 **Stan (24 grudnia 2026).** Ziemia: teren z prawdziwych wysokości, chmury, pogoda, pokrycie i drzewa na całym świecie, Warszawa i Nowy Jork z OpenStreetMap, Starówka według zdjęć, z ludźmi i ruchem, reszta miast wymyślona.
-Inne światy, wszystkie z lotem bez cięcia: Księżyc (Apollo), Mars (łaziki, burze), Jowisz do środka i cztery księżyce, Słońce do jądra, Saturn z pierścieniami, Japetem, Enceladusem i Tytanem, Merkury, Wenus, Ceres, Pluton i Charon, dwa Monolity.
+Inne światy, wszystkie z lotem bez cięcia: Księżyc (Apollo), Mars (łaziki, burze), Jowisz do środka i cztery księżyce, Słońce do jądra, Saturn z pierścieniami, Japetem, Enceladusem i Tytanem, Uran i Neptun do jądra, Tryton, Merkury, Wenus, Ceres, Pluton i Charon, dwa Monolity.
 Lot na siłach, autopilot, mgła, obiektywy, ray tracing światła otoczenia. Nie ma jeszcze: kafelków wysokości i prawdziwego oceanu (etap 1), kopania (etap 5). Po każdym kroku aktualizuj ten akapit i README.
 
 ```bash
@@ -180,6 +180,8 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 - Wnętrze (`jovecore.glsl`, jednostka 1000 km, `U.core` od środka, `U.sense` = ile czujników zamiast oka): kadr robią linie pola, bo wszystko symetryczne wygląda jak mgła. Błony i rurki muszą blednąć z długością kroku.
 - Saturn (9): wzory Jowisza w połowie skali. W `gas.glsl`, `jovecloud.glsl`, `joveglow.glsl` pisz `GH`, `GR`, a nie `U.h`, `U.R`; każda długość z `U.` razy `GK`, każda wychodząca dzielona przez `GK`. `ringed` wybiera mapę i wiatry Saturna, także gdy rysuje go `body`.
 - Pierścienie (`rings.glsl`, przed `gas.glsl`): przed planetą albo za nią zależnie od odległości, także tuż obok brzegu tarczy. Do 600 m zamiast powierzchni są bryły, położenie wśród nich niesie `U.walk`. W punktach olbrzymów `height` to przechył kadru.
+- Uran (18) i Neptun (19): `ice` w `gas.glsl` (1, 2; wtedy także `ringed`, żeby wyłączyć Plamę i cyklony), liczby w `ice.hpp`, wnętrze w `icecore.glsl` zamiast `joveSense`. W C++ pytaj `giant()` i `icy()`. Pierścienie wszystkich planet rysuje `rings.glsl`: przed użyciem wybierz planetę przez `ringOf(id)`, a po pętli przywróć `ringOf(U.world)`. Lodowe olbrzymy nie świecą na głębokości 100-450 km (za zimno), dlatego czujniki włączają się wcześniej.
+- Tryton (20): bieguny Neptuna i Trytona mają własną gałąź w `Sky::axes`. Gejzery (`geysers` w `plume.glsl`) są liczone wprost, bo słup jest cieńszy niż krok marszu.
 - Słońce (8): `solar.hpp`, `sun.glsl` (`sol` w `scene.comp`, `solFire` i `solDeep` w `cloud.comp`). Poniżej 9 tys. km statkiem steruje samo pole. Z daleka przechodzi w zwykłą tarczę: `solFar` i `dimmest` mają te same progi. `U.sun` nie ma tam sensu, planety oświetla `sunward`.
 - Użytkownik pyta o zgodność z nauką: przy nowych zjawiskach sprawdź źródła przed modelowaniem i zapisz w README, co jest z danych, a co podkręcone.
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stały zestaw ujęć ze wszystkich światów: tools/ujecia.sh KATALOG [grupa]. Grupy: ziemia, miasto, ksiezyc, mars, jowisz, io, europa, ganimedes, kallisto, slonce, saturn, japet, pluton, charon, merkury, ceres, enceladus, wenus, tytan.
+# Stały zestaw ujęć ze wszystkich światów: tools/ujecia.sh KATALOG [grupa]. Grupy: ziemia, miasto, ksiezyc, mars, jowisz, io, europa, ganimedes, kallisto, slonce, saturn, japet, pluton, charon, merkury, ceres, enceladus, wenus, tytan, uran, neptun, tryton.
 # Te same miejsca i minuty za każdym razem, żeby dało się porównać wersje (tools/porownaj.py).
 set -e; cd "$(dirname "$0")/.."; out=${1:?podaj katalog}; only=$2
 make -q || { echo "Najpierw make: program jest starszy niż kod"; exit 1; }
@@ -27,4 +27,7 @@ one ceres     --ceres    14,-124,1.2e6,0,-88,500  17.2,239.6,3e4,0,-34,393
 one enceladus --enceladus -72,100,6e4,190,-34,1761  -52,0,3.2e4,180,2,1666
 one wenus     --venus    12,40,7.6e4,90,-7,90204  -7.5,303,1.8,40,-14,80325  63.6,2.4,9500,12,3,108558
 one tytan     --titan    15,100,8.5e6,0,-88,0  63.95,33.05,900,315,-6,4191  5.6,161,9000,0,-14,20229
+one uran      --uranus   30,0,9.5e7,0,-88,0  38,0,7e4,30,-5,0  38,0,-8.5e6,80,-14,0
+one neptun    --neptune  -22,0,9.2e7,0,-88,2082  -30,0,6e4,60,-8,2082  -30,0,-5.2e6,80,-14,0
+one tryton    --triton   -20,-93,4.4e6,0,-88,0  -58.4,33.2,13000,36,-14,1200  12,350,16000,30,-20,1300
 one kallisto  --callisto 25,-130.3,-440,60,-3,0

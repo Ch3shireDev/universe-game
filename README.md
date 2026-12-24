@@ -10,7 +10,7 @@ Strona ze zrzutami: <https://ch3shiredev.github.io/universe-game/>
 
 **Stan:** Ziemia 1:1 z prawdziwymi kontynentami, górami, chmurami, pogodą, polami i lasami. Środek Warszawy i Nowego Jorku stoi
 według mapy, reszta miast jest wymyślona tam, gdzie naprawdę jest zabudowa. Do tego Księżyc, Mars, Jowisz i Saturn aż do środka, pięć ich
-księżyców, Słońce do jądra, Merkury, Ceres, Enceladus, Wenus, Tytan oraz Pluton z Charonem. Nie ma jeszcze oceanu, kafelków wysokości i kopania. Zakres zdążył urosnąć więcej razy, niż wypada liczyć.
+księżyców, Słońce do jądra, Merkury, Ceres, Enceladus, Wenus, Tytan, Uran, Neptun, Tryton oraz Pluton z Charonem. Nie ma jeszcze oceanu, kafelków wysokości i kopania. Zakres zdążył urosnąć więcej razy, niż wypada liczyć.
 
     make run        # kompilacja i gra, pełny ekran
     make test       # testy bez karty graficznej
@@ -489,6 +489,9 @@ wylosowane z jej numeru, więc ten sam las czeka na swoim miejscu, choć nigdzie
   Umowne: wysokość ok. 100 km zamiast kilku, chmury ściany pędzą ok. 45 razy za szybko (przy prawdziwych 430 km/h z tej odległości wyglądałyby na nieruchome), a brzmienie ryku jest wymyślone. Środek wysokiego piętra jest daleko za horyzontem i opada tam do zwykłych chmur, żeby dało się nad nim latać.
 - **Merkury, Ceres i Enceladus.** Merkury: zmierzone wysokości z sondy MESSENGER, basen Caloris, „pająk” w kraterze Apollodorus i urwisko Enterprise, ślad po tym, że planeta się skurczyła. Ceres: wysokości i jasność z sondy Dawn, białe sole w Occatorze i Ahuna Mons.
   Enceladus: obraz z Cassini, ale wysokości są odtworzone. Z czterech szczelin przy biegunie („tygrysie pasy”) tryska woda z podlodowego oceanu; położenie i wysokość kurtyn są prawdziwe, gęstość podkręcona. Dane pobiera `tools/fetch_planets.py`. Położenia sprawdzone z JPL Horizons.
+- **Uran, Neptun i Tryton.** Barwy planet z map Hubble'a (Uran 2025, Neptun 2026), blade i podobne do siebie, jak naprawdę; strony, której Hubble nie widział, dorysowuje równa barwa. Uran leży na boku i ma wąskie pierścienie, ciemne jak węgiel; pierścienie Neptuna są prawie niewidoczne.
+  Wnętrza: wodór, pod nim gorący ocean wody z bezładnym polem magnetycznym, niżej spokojne warstwy węgla i małe skalne jądro, według [modelu z Berkeley (2024)](https://news.berkeley.edu/2024/11/25/a-clue-to-what-lies-beneath-the-bland-surfaces-of-uranus-and-neptune/). Deszcz diamentów to osobna hipoteza i tak jest podpisany. Granice i barwy pod chmurami są umowne, masa z tabel zgadza się z masą planet.
+  Tryton: zdjęcia Voyagera 2, wysokości odtworzone, północna półkula wymyślona. „Skórka melona” z zagłębieniami jak na [zdjęciach](https://www.jpl.nasa.gov/images/pia12186-tritons-cantaloupe-terrain/) i ciemne [gejzery wysokie na 8 km](https://www.wikiwand.com/en/articles/Geology_of_Triton); dwa mają prawdziwe miejsca (Hili, Mahilani), dwa mniejsze i smugi na czapie są dodane.
 - **Wenus i Tytan**: światy pod grubą atmosferą, bez cieni i bez Słońca na niebie. Wenus: wysokości z radaru sondy Magellan, trzy piętra chmur kwasu siarkowego, przy gruncie 92 bary i pomarańczowe 2–3% światła. Powietrze jest ok. 8 razy przejrzystsze niż naprawdę, inaczej nie byłoby widać gór.
   Tytan: obraz i zasięg metanowych mórz z Cassini, ale wysokości są odtworzone ze zdjęć i spisu nazw. Prawdziwe są płaskie morza Krakena i Ligeia, wydmy przy równiku i oderwana warstwa mgły; szczegóły wydm i kamieni są wymyślone. W gęstym powietrzu spada się tam kilka metrów na sekundę.
   Czy wulkany Wenus są dziś czynne, badacze znów się spierają ([Imperial College, kwiecień 2026](https://www.imperial.ac.uk/news/articles/engineering/earth-science/2026/research-casts-doubt-on-claims-of-present-day-volcanism-on-venus/)). Położenia sprawdzone z JPL Horizons.
@@ -663,7 +666,7 @@ wprost z myszy (XInput2), z ułamkami i lekkim wygładzaniem na ok. 2 klatki. Pr
 | 8 | Relatywistyka                                                      | patrz niżej                                                                                            |
 
 **Etapy 0–5 to „Ziemia 1.0”.** Etapów 6–8 mieliśmy nie zaczynać wcześniej, choćby bardzo kusiło. Kusiło: etap 6 jest w dużej części
-gotowy (brakuje Urana, Neptuna i Trytona), a etapy 1 i 5 czekają. Kopanie jest dość niezależne i może wskoczyć wcześniej, w nagrodę.
+gotowy dla wszystkich planet (z większych księżyców brakuje m.in. Rei, Dione, Tetydy i księżyców Urana), a etapy 1 i 5 czekają. Kopanie jest dość niezależne i może wskoczyć wcześniej, w nagrodę.
 
 ## Ile to potrwa
 

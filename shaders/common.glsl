@@ -1,6 +1,6 @@
 // Wspólne dla wszystkich shaderów. Osie kamery: x wschód, y północ, z góra, początek w kamerze.
 #extension GL_EXT_scalar_block_layout : require
-const int OTHERS = 17, BODIES = 23;   // liczba światów poza własnym (WORLD_COUNT - 1) i map w bodies[] (Renderer::BODIES)
+const int OTHERS = 20, BODIES = 23;   // liczba światów poza własnym (WORLD_COUNT - 1) i map w bodies[] (Renderer::BODIES)
 struct Box { vec3 c; float hw; vec3 ax; float h; vec3 ay; float top; vec3 az; float below; vec3 color; float bound; };
 struct Quad { ivec4 dst; ivec2 src; float alpha; int pad; };
 struct CityFrame { vec3 pos, ax, ay, az; float extent; };   // środek miasta i jego osie względem kamery
@@ -29,7 +29,7 @@ vec3 ray(vec2 p) { return straight(p - U.jitter); }
 // Miejsce na mapach cienia rysowanych od strony Słońca: bliskiej i dalekiej.
 vec4 sunMap(vec3 p) { return vec4((dot(p, U.lightX) - U.lightOff.x) / U.lightSpan, (dot(p, U.lightY) - U.lightOff.y) / U.lightSpan, dot(p, U.sun) / 1200. + .5, 1); }
 vec4 sunMapFar(vec3 p) { return vec4((dot(p, U.lightX) - U.farOff.x) / U.farSpan, (dot(p, U.lightY) - U.farOff.y) / U.farSpan, dot(p, U.sun) / 12000. + .5, 1); }
-bool giant() { return U.world == 3 || U.world == 9; }   // Jowisz albo Saturn
+bool giant() { return U.world == 3 || U.world == 9 || U.world == 18 || U.world == 19; }   // Jowisz, Saturn, Uran, Neptun
 float grain(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }   // równomierny szum po pikselach; grainNow: co klatkę inny
 float grainNow(vec2 p) { return grain(p + 5.588238 * float(U.frame & 63)); }
 float lut(float x, float n) { return (clamp(x, 0., 1.) * (n - 1.) + .5) / n; }

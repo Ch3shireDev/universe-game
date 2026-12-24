@@ -31,6 +31,8 @@ struct Planet {
     double floor = 0;                // jak głęboko pod poziom 1 bara wolno zejść, m (ujemne)
 
     bool gas() const { return squash > 0; }                                // brak gruntu: gazowy olbrzym albo Słońce
+    bool icy() const { return id == 18 || id == 19; }                      // lodowy olbrzym: Uran albo Neptun, liczby w ice.hpp
+    bool giant() const { return gas() && !star(); }
     bool star() const { return id == 8; }
     bool moonlet() const { return hostId(id) >= 0; }                       // zwrócony do swojej planety jedną stroną, patrz hostOf
     bool veiled() const { return id == 16 || id == 17; }                   // grunt pod grubą atmosferą, rysuje ją veil.glsl
@@ -45,7 +47,7 @@ struct Planet {
     }
     double altitude(dvec3 p) const { return length(p) - level(p); }          // nad poziomem morza
     double column(dvec3 p) const { return gas() ? altitude(p) * (radius / level(p)) : altitude(p); } // głębokość w tabelach wnętrza: spłaszczenie nie zmienia tego, że środek jest jeden
-    double pull(double r) const { return star() ? gravity * sunGravity(r / radius) : id == 9 ? gravity * saturnGravity(r / radius) : gas() ? gravity * joveGravity(r / radius) : gravity * radius * radius / (r * r); } // ciążenie w odległości r od środka
+    double pull(double r) const { return star() ? gravity * sunGravity(r / radius) : id == 9 ? gravity * saturnGravity(r / radius) : icy() ? gravity * iceGravity(id, r / radius) : gas() ? gravity * joveGravity(r / radius) : gravity * radius * radius / (r * r); } // ciążenie w odległości r od środka
     double ground(dvec3 p) const;                                          // wysokość gruntu albo wody w tym kierunku
     double clearance(dvec3 p) const { return altitude(p) - ground(p); }    // nad gruntem
 };
@@ -76,19 +78,23 @@ inline Planet ENCELADUS{"Enceladus", 252'100.0 - 3000, nullptr, nullptr, .113, 1
 // Wenus: wysokości z radaru sondy Magellan. Tytan: odtworzone ze zdjęć i spisu nazw; metanowe jeziora leżą 500 m pod umownym zerem.
 inline Planet VENUS{"Wenus", 6'051'000.0 - 4000, nullptr, &VENUS_AIR, 8.87, 16, 4000};
 inline Planet TITAN{"Tytan", 2'574'700.0 - 2500, nullptr, &TITAN_AIR, 1.352, 17, 2500};
-inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN, &SATURN, &IAPETUS, &PLUTO, &CHARON, &MERCURY, &CERES, &ENCELADUS, &VENUS, &TITAN}; inline constexpr int WORLD_COUNT = 18;  // kolejność jak w U.world
+// Uran i Neptun: zero to 1 bar, promień równikowy. Tryton: wysokości odtworzone ze zdjęć Voyagera 2, półkuli północnej nikt nie widział z bliska.
+inline Planet URANUS{"Uran", 25'559e3, nullptr, &URANUS_AIR, 8.87, 18, 0, 25559. / 24973, -25'559e3};
+inline Planet NEPTUNE{"Neptun", 24'764e3, nullptr, &NEPTUNE_AIR, 11.15, 19, 0, 24764. / 24341, -24'764e3};
+inline Planet TRITON{"Tryton", 1'353'400.0 - 2500, nullptr, nullptr, .779, 20, 2500};
+inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN, &SATURN, &IAPETUS, &PLUTO, &CHARON, &MERCURY, &CERES, &ENCELADUS, &VENUS, &TITAN, &URANUS, &NEPTUNE, &TRITON}; inline constexpr int WORLD_COUNT = 21;  // kolejność jak w U.world
 static_assert(std::size(WORLDS) == WORLD_COUNT);
 inline const Planet& hostOf(const Planet& p) { return *WORLDS[std::max(Planet::hostId(p.id), 0)]; } // planeta, wokół której krąży księżyc; pytaj tylko, gdy moonlet()
 inline const Planet* HERE = &EARTH;                    // świat, w którego układzie jest kamera; zmienia go settle() z voyage.hpp
 inline double reachOf(const Planet& p) { // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
-    static constexpr double R[]{1e30, 6e7, 5e8, 6e9, 2.5e7, 4e7, 6e7, 7e7, 2.5e10, 6e9, 3e7, 2e8, 6e6, 1.1e8, 3e7, 6e6, 6e8, 8e7}; static_assert(std::size(R) == WORLD_COUNT); return R[p.id]; }
+    static constexpr double R[]{1e30, 6e7, 5e8, 6e9, 2.5e7, 4e7, 6e7, 7e7, 2.5e10, 6e9, 3e7, 2e8, 6e6, 1.1e8, 3e7, 6e6, 6e8, 8e7, 3e9, 4e9, 4e7}; static_assert(std::size(R) == WORLD_COUNT); return R[p.id]; }
 
 // Gaz w tym miejscu, tempo spadania, pole ochronne i bieg czasu: Jowisz albo Słońce. h: Planet::column.
-inline GasPoint gasAt(const Planet& e, double h) { return e.star() ? sunAt(h) : e.id == 9 ? saturnAt(h) : joveAt(h); }
-inline double gasFall(const Planet& e, double h) { return e.star() ? sunFall(h) : e.id == 9 ? saturnFall(h) : joveFall(h); }
-inline double gasShield(const Planet& e, double h) { return e.star() ? sunShield(h) : e.id == 9 ? saturnShield(h) : joveShield(h); }
-inline double gasHaste(const Planet& e, double h, bool up) { return e.star() ? sunHaste(h) : e.id == 9 ? saturnHaste(h, up) : joveHaste(h, up); }
-inline double gasSensors(const Planet& e, double h) { return e.star() ? 0 : e.id == 9 ? saturnSensors(h) : joveSensors(h); }
+inline GasPoint gasAt(const Planet& e, double h) { return e.star() ? sunAt(h) : e.id == 9 ? saturnAt(h) : e.icy() ? gasRow(iceOf(e.id).in, h) : joveAt(h); }
+inline double gasFall(const Planet& e, double h) { return e.star() ? sunFall(h) : e.id == 9 ? saturnFall(h) : e.icy() ? iceFall(e.id, h) : joveFall(h); }
+inline double gasShield(const Planet& e, double h) { return e.star() ? sunShield(h) : e.id == 9 ? saturnShield(h) : e.icy() ? iceShield(h) : joveShield(h); }
+inline double gasHaste(const Planet& e, double h, bool up) { return e.star() ? sunHaste(h) : e.id == 9 ? saturnHaste(h, up) : e.icy() ? iceHaste(e.id, h, up) : joveHaste(h, up); }
+inline double gasSensors(const Planet& e, double h) { return e.star() ? 0 : e.id == 9 ? saturnSensors(h) : e.icy() ? iceSensors(h) : joveSensors(h); }
 inline double ringNear(const Planet& e, dvec3 p) { return e.id == 9 ? ringHold(std::hypot(p.x, p.y), p.z) : 0; } // 0-1: na ile statek krąży z pierścieniami
 
 // Osie w danym miejscu: wschód, północ, góra.
@@ -201,6 +207,24 @@ inline Placeholder PLACEHOLDERS[] = {
     {&ENCELADUS, "Tygrysie pasy z wysoka", -72, 100, 6e4, -1, 1, {}, -34, 190},
     {&ENCELADUS, "Nad szczeliną Damascus", -79.6, 72, 1300, -1, 1, {}, -7, 205},
     {&ENCELADUS, "Saturn nad śniegiem", 6, 52, 300, -1, 1, {}, 16, 264},
+    {&URANUS, "Uran, cała tarcza", 30, 0, 9.5e7, 0, 1, {}, -88, 0},
+    {&URANUS, "Pierścienie Urana z bliska", 9, 0, 3.6e7, 0, 1, {}, -66, 120},
+    {&URANUS, "Nad mgłą Urana", 38, 0, 7e4, 0, 1, {}, -5, 30},
+    {&URANUS, "Chmury siarkowodoru, 3 bary", 38, 0, -3.2e4, 0, 1, {}, 2, 30},
+    {&URANUS, "Ocean wody i bezładne pole", 38, 0, -8.5e6, 0, 1, {}, -14, 80},
+    {&URANUS, "Deszcz diamentów (hipoteza)", 38, 0, -1.6e7, 0, 1, {}, -10, 80},
+    {&URANUS, "Środek Urana", 38, 0, -25'553e3, 0, 1, {}, 6, 8},
+    {&NEPTUNE, "Neptun, cała tarcza", -22, 0, 9.2e7, 0, 1, {}, -88, 0},
+    {&NEPTUNE, "Nad obłokami metanu", -30, 0, 6e4, 0, 1, {}, -8, 60},
+    {&NEPTUNE, "Między chmurami Neptuna, 3 bary", -30, 0, -2.6e4, 0, 1, {}, 2, 60},
+    {&NEPTUNE, "Ocean wody pod wodorem", -30, 0, -7.5e6, 0, 1, {}, -14, 80},
+    {&NEPTUNE, "Diamenty nad jądrem (hipoteza)", -30, 0, -1.55e7, 0, 1, {}, -10, 80},
+    {&NEPTUNE, "Środek Neptuna", -30, 0, -24'758e3, 0, 1, {}, 6, 8},
+    {&TRITON, "Tryton, cała tarcza", -20, 0, 4.4e6, -1, 1, {}, -88, 0},
+    {&TRITON, "Gejzer Hili", -58.4, 33.2, 13000, -1, 1, {}, -14, 36},
+    {&TRITON, "Gejzer Mahilani", -51.6, 357.4, 11000, -1, 1, {}, -12, 50},
+    {&TRITON, "Teren jak skórka melona", 12, 350, 16000, -1, 1, {}, -20, 30},
+    {&TRITON, "Neptun nad czapą lodową", -64, 25, 700, -1, 1, {}, 13, 333},
     {&VENUS, "Wenus, cała tarcza", 10, 0, 1.6e7, -1, 1, {}, -88, 0},
     {&VENUS, "Nad oceanem chmur", 12, 40, 7.6e4, -1, 1, {}, -7, 90},
     {&VENUS, "Między piętrami chmur, 55 km", 12, 40, 5.55e4, -1, 1, {}, 2, 90},

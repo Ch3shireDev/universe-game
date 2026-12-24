@@ -28,7 +28,7 @@ struct WorldData {
     }
     bool load(const std::string& dir, Planet& p, const WorldFile& file);
 };
-inline WorldData moonData, marsData, jupiterData, ioData, europaData, ganymedeData, callistoData, saturnData, iapetusData, ringData, plutoData, charonData, mercuryData, ceresData, enceladusData, venusData, titanData;
+inline WorldData moonData, marsData, jupiterData, ioData, europaData, ganymedeData, callistoData, saturnData, iapetusData, ringData, plutoData, charonData, mercuryData, ceresData, enceladusData, venusData, titanData, uranusData, neptuneData, tritonData, uranusRings, neptuneRings;
 // Pliki każdego świata: katalog w assets (i nazwa opcji --moon itd.), znacznik i liczba bajtów mapy barw, skrypt, który ją pobiera, numer w bodies[] w shaderach i barwa zastępcza, gdy danych nie ma.
 struct WorldFile { Planet* planet; WorldData* data; const char *dir, *magic; int ch; const char* script; int globe; uint8_t plain[4]; };
 inline const WorldFile WORLD_FILES[] = {
@@ -36,7 +36,8 @@ inline const WorldFile WORLD_FILES[] = {
     {&IO, &ioData, "io", "IOBA", 4, "galilean", 4, {200, 180, 110, 0}}, {&EUROPA, &europaData, "europa", "EUBA", 2, "galilean", 5, {170, 60}}, {&GANYMEDE, &ganymedeData, "ganymede", "GABA", 4, "galilean", 6, {150, 100, 70, 255}}, {&CALLISTO, &callistoData, "callisto", "KABA", 2, "galilean", 7, {170, 60}},
     {&SATURN, &saturnData, "saturn", "SABA", 3, "saturn", 8, {215, 190, 140, 255}}, {&IAPETUS, &iapetusData, "iapetus", "JABA", 2, "saturn", 9, {170, 60}}, {&PLUTO, &plutoData, "pluto", "PLBA", 4, "pluto", 11, {215, 190, 140, 255}}, {&CHARON, &charonData, "charon", "CHBA", 4, "pluto", 12, {150, 100, 70, 255}},
     {&MERCURY, &mercuryData, "mercury", "MEBA", 4, "planets", 13, {110, 105, 100, 0}}, {&CERES, &ceresData, "ceres", "CEBA", 4, "planets", 14, {92, 90, 88, 0}}, {&ENCELADUS, &enceladusData, "enceladus", "ENBA", 2, "planets", 15, {240, 0}},
-    {&VENUS, &venusData, "venus", "VEBA", 2, "planets", 16, {120, 0}}, {&TITAN, &titanData, "titan", "TIBA", 4, "planets", 17, {120, 0, 0, 0}}};
+    {&VENUS, &venusData, "venus", "VEBA", 2, "planets", 16, {120, 0}}, {&TITAN, &titanData, "titan", "TIBA", 4, "planets", 17, {120, 0, 0, 0}},
+    {&URANUS, &uranusData, "uranus", "URBA", 3, "planets", 18, {160, 209, 214, 255}}, {&NEPTUNE, &neptuneData, "neptune", "NEBA", 3, "planets", 19, {133, 189, 214, 255}}, {&TRITON, &tritonData, "triton", "TRBA", 4, "planets", 20, {184, 171, 164, 120}}};
 inline bool WorldData::load(const std::string& dir, Planet& p, const WorldFile& file) {
     const int id = p.id; const bool seen = sw || paint(dir + "/barwa.bin", file.magic, file.ch); relief.world = id;
     if (p.gas() ? !seen : !relief.load(dir + "/wysokosc.bin")) { std::printf("%s: brak danych. Pobierz: python3 -P tools/fetch_%s.py\n", p.name, file.script); return false; } if (p.gas()) return true;
@@ -46,7 +47,7 @@ inline bool WorldData::load(const std::string& dir, Planet& p, const WorldFile& 
     if (std::ifstream f(dir + "/laziki.txt"); id == 2 && f) { std::string n; double la, lo, yaw, sol, h; while (f >> n >> la >> lo >> yaw >> sol >> h) for (auto& q : PLACEHOLDERS) if (q.planet == &MARS && std::string(q.name).starts_with(n == "curiosity" ? "Curiosity" : "Perseverance")) q.lat = la, q.lon = lo, (n == "curiosity" ? roverYaw[0] : roverYaw[1]) = yaw; }
     return true;
 }
-inline bool loadWorld(const Planet& p) { for (auto& f : WORLD_FILES) if (f.planet == &p) return f.data->load(assets("/") + f.dir, *f.planet, f) && (p.id != 9 || ringData.sw || ringData.paint(assets("/saturn/pierscienie.bin"), "SARI", 4)); return true; } // pierścienie: jeden wiersz, barwa i krycie co 8 km
+inline bool loadWorld(const Planet& p) { for (auto& f : WORLD_FILES) if (f.planet == &p) { WorldData* rings = p.id == 9 ? &ringData : p.id == 18 ? &uranusRings : p.id == 19 ? &neptuneRings : nullptr; return f.data->load(assets("/") + f.dir, *f.planet, f) && (!rings || rings->sw || rings->paint(assets("/") + f.dir + "/pierscienie.bin", p.id == 9 ? "SARI" : p.id == 18 ? "URRI" : "NERI", 4)); } return true; } // pierścienie: jeden wiersz, barwa i krycie co 8 km
 // Barwy wszystkich światów naraz, każda w swoim wątku. loadWorld nie czyta ich potem drugi raz.
 inline void paintWorlds() { std::vector<std::future<bool>> all; for (auto& f : WORLD_FILES) all.push_back(std::async(std::launch::async, [&f] { return f.data->paint(assets("/") + f.dir + "/barwa.bin", f.magic, f.ch); })); for (auto& a : all) a.wait(); }
 // Ziemia taka, jaką widać z Księżyca: barwa z mapy pokrycia, pierwiastki po 8 bitów. Chmury dokłada scene.comp z mapy pogody.

@@ -21,6 +21,7 @@ layout(set=0, binding=50) uniform sampler2D bodies[BODIES];
 #include "jovecloud.glsl"
 #include "joveglow.glsl"
 #include "jovecore.glsl"
+#include "icecore.glsl"
 #include "sun.glsl"
 float landHeight(vec3 p) { Spot s = onCube(planetDir(p)); int x = int(s.x), y = int(s.y); return mix(mix(mapAt(s.face, x, y), mapAt(s.face, x + 1, y), s.fx), mix(mapAt(s.face, x, y + 1), mapAt(s.face, x + 1, y + 1), s.fx), s.fy); }
 // Osłabianie światła przez pył, 1/m. up: ile pyłu jest jeszcze wyżej, all: ile w całym słupie.
@@ -69,6 +70,7 @@ vec4 veilRay(vec3 d, float wall, float jitter, float pix, out float far) {
     far = weight > 1e-5 ? far / weight : 1e6; return vec4(sum, dot(T, vec3(.40, .40, .20)));
 }
 void main() {
+    ringOf(U.world);
     ivec2 g = ivec2(gl_GlobalInvocationID.xy), half2 = (U.res + 1) / 2; if (any(greaterThanEqual(g, half2))) return;
     ivec2 p = min(g * 2, U.res - 1); vec3 d = ray(vec2(p) + .5);
     vec2 c0 = texelFetch(tex[T_DIST], p, 0).xy; float wall = c0.y > .5 ? c0.x / c0.y : 1e30;
@@ -79,7 +81,7 @@ void main() {
     if (U.world == 8) { float t; vec3 l = U.h > 0. ? solFire(d, jitter, t) : solDeep(d, jitter, t); imageStore(rawI, g, vec4(l, U.h > 0. ? 1. : 0.)); imageStore(farI, g, vec4(t)); return; }
     if (giant()) {
         if (U.sense > 0.) {   // szyba ciemnieje jak maska spawalnicza, a w jej miejsce wchodzi obraz z czujników
-            float ts = 1e5, tg = 1e5; vec3 thru, c = joveSense(d, jitter, ts) * smoothstep(.35, 1., U.sense); if (U.sense < 1.) c += joveGlow(d, jitter, thru, tg) * pow(max(1. - U.sense * 1.8, 0.), 2.);
+            float ts = 1e5, tg = 1e5; vec3 thru, c = (ice > 0 ? iceSense(d, jitter, ts) : joveSense(d, jitter, ts)) * smoothstep(.35, 1., U.sense); if (U.sense < 1.) c += joveGlow(d, jitter, thru, tg) * pow(max(1. - U.sense * 1.8, 0.), 2.);
             imageStore(rawI, g, vec4(c, 0)); imageStore(farI, g, vec4(mix(tg, ts, step(.4, U.sense)) / GK)); return; }
         if (GH < -120e3) {   // pod chmurami: najpierw resztki nieba nad nami, a im głębiej, tym więcej światła daje sam gaz
             vec3 thru; float tg, tc = 1e6; vec3 glow = joveGlow(d, jitter, thru, tg); if (GH > -235e3) { sum = joveClouds(d, jitter, pix, tc); if (sum.a < .9999) { vec3 L = joveAir(d, tc, 10, T); sum.rgb = sum.rgb * T + L * (1. - sum.a); } }

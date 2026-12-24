@@ -1,7 +1,7 @@
 // Jowisz poniżej 1500 km: uczciwy widok to biała mgła, a potem nic, więc wizjer pokazuje pomiary. Barwy są umowne, kształty z tego, co mówią modele:
 // bursztyn i błękit to gorące i chłodne prądy; rtęciowe lustro to wodór przechodzący w metal; złote smugi to deszcz helu; seledyn to linie pola magnetycznego; złoty pył to rozmyte jądro.
 // Jednostka: 1000 km. U.core: położenie statku od środka planety w jej osiach.
-const float RJ = 71.492; bool ringed2 = U.world == 9; float SEA = ringed2 ? 45.4 : 61.6, CK = ringed2 ? 71.492 / 60.268 : 1.;   // Saturn: ta sama skala promienia, ale wodór staje się metalem dużo głębiej, a jądro jest rozmyte dalej (model z danych o falach w pierścieniu C)
+const float RJ = 71.492; bool ringed2 = U.world == 9; float SEA = ice > 0 ? 55.4 : ringed2 ? 45.4 : 61.6, CK = ice == 1 ? 71.492 / 25.559 : ice == 2 ? 71.492 / 24.764 : ringed2 ? 71.492 / 60.268 : 1.;   // Saturn: ta sama skala promienia, ale wodór staje się metalem dużo głębiej, a jądro jest rozmyte dalej (model z danych o falach w pierścieniu C)
 float soft(vec3 q, float tile, float ds) { return textureLod(shapeT, q / tile, max(log2(ds * 90. / tile), 0.)).r - .54; }
 float sheet(float v, float w, float blur) { float W = w + blur; return exp(-v * v / (W * W)) * w / W; }   // cienka błona; gdy krok jest grubszy od niej, blednie zamiast migotać
 vec3 axesOf(vec3 v) { return vec3(dot(v, U.axis[0]), dot(v, U.axis[1]), dot(v, U.axis[2])); }

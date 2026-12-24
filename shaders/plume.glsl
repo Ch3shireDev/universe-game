@@ -35,3 +35,19 @@ vec4 curtains(vec3 d, vec3 C, float R, vec3 X, vec3 Y, vec3 Z, float most) {
         n *= exp(-z / 75e3); vec3 o = p; float along = dot(o, U.sun), sun = along > 0. ? 1. : smoothstep(-4e3, 9e3, length(o - U.sun * along) - R), st = exp(-n * ds * 1.1e-4); sum += T * (1. - st) * sun * ph * vec3(.88, .95, 1.); T *= st; }
     return vec4(sum * U.sunSeen, T);
 }
+// Tryton: ciemne słupy pyłu i azotu, które widział Voyager 2. Wąskie, pionowe, na wysokości 8 km łamie je wiatr i niesie ponad 100 km. Miejsca, wysokość i długość prawdziwe, gęstość podkręcona. Liczone wprost, bez marszu: słup jest cieńszy niż krok.
+const vec3 GEYSER[4] = vec3[](vec3(-57., 35., 1.), vec3(-50.5, 359.5, 1.), vec3(-46., 12., .55), vec3(-60., 338., .5));
+vec4 geysers(vec3 d, vec3 C, float R, vec3 X, vec3 Y, vec3 Z, float most) {
+    float T = 1., lit = 0.; const float TOP = 8e3;
+    for (int i = 0; i < 4; i++) {
+        float la = radians(GEYSER[i].x), lo = radians(GEYSER[i].y); vec3 u = X * (cos(la) * cos(lo)) + Y * (cos(la) * sin(lo)) + Z * sin(la), B = C + u * R, e = normalize(cross(Z, u)), wind = normalize(e + cross(u, e) * .35), side = cross(u, wind); if (dot(B, B) > 6.4e11) continue; float tau = 0.;
+        {   // słup: najbliższe spotkanie promienia z pionową osią
+            float du = dot(d, u), s2 = max(1. - du * du, 1e-4), t = dot(B, d - u * du) / s2; if (t > 0. && t < most) { vec3 q = d * t - B; float z = dot(q, u), sway = 500. * sin(z / 2600. + float(i) + U.wind * .05) * smoothstep(0., 5e3, z), w = 260. + max(z, 0.) * .075, a = length(q - u * z - wind * (sway + 1500. * pow(max(z, 0.) / TOP, 4.)));
+                float side2 = dot(q, side) / w, puff = 1. + .22 * sin(z / 900. - U.wind * .3 + 2.5 * side2 + 2. * sin(z / 2100. + float(i))) + .14 * sin(z / 390. - U.wind * .45 - 3. * side2); tau += 1.9 * exp(-a * a / (w * w)) * puff * sqrt(260. / w) / sqrt(s2) * smoothstep(-60., 60., z) * smoothstep(TOP + 700., TOP - 300., z); } }
+        // chmura z wiatrem: płaska warstwa na szczycie słupa
+        float b = dot(C, d), rt = R + TOP, disc = rt * rt - dot(C, C) + b * b; if (disc > 0.) { disc = sqrt(disc); for (int k = 0; k < 2; k++) { float t = k == 0 ? b - disc : b + disc; if (t <= 0. || t > most) continue; vec3 q = d * t - B; float x = dot(q, wind), y = dot(q, side); if (x < -4e3 || x > 1.7e5 || dot(q, u) < -4e4) continue; float w = 1100. + max(x, 0.) * .055, thin = max(abs(dot(d, normalize(d * t - C))), .06);
+            y += 900. * sin(x / 9e3 + float(i)) * smoothstep(0., 2e4, x); float rough = .75 + .35 * sin(x / 3.1e3 - U.wind * .02 + 1.7 * sin(y / 1.9e3)) + .2 * sin(y / 700. + x / 5e3); tau += .55 * exp(-y * y / (w * w)) * smoothstep(-2e3, 3e3, x) * exp(-max(x, 0.) / 6.5e4) * min(sqrt(1100. / w) / thin * .5, 2.5) * max(rough, .1); } }
+        tau *= GEYSER[i].z; float a = exp(-tau); lit += T * (1. - a) * smoothstep(-.03, .06, dot(u, U.sun)); T *= a;
+    }
+    float c = dot(d, U.sun); return vec4(vec3(.30, .25, .21) * (.16 + .8 * pow(max(.5 + .5 * c, 0.), 7.)) * lit * U.sunSeen / PI, T);
+}

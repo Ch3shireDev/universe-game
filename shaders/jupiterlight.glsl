@@ -2,6 +2,6 @@
 vec3 jupiterLight(vec3 n, vec3 up) {
     for (int i = 0; i < OTHERS; i++) if (U.otherId[i] == U.host) {
         vec3 C = U.other[i]; float far = length(C), a = U.otherR[i] / far; vec3 J = C / far; float phase = pow(clamp(.5 - .5 * dot(J, U.sun), 0., 1.), 1.4);   // pełnia, gdy Słońce świeci nam zza pleców
-        return vec3(1., .90, .76) * 1.0 * a * a * phase * max(dot(n, J), 0.) * smoothstep(-a, a, dot(up, J)) / PI; }
+        return (U.host == 19 ? vec3(.55, .82, 1.) : vec3(1., .90, .76)) * 1.0 * a * a * phase * max(dot(n, J), 0.) * smoothstep(-a, a, dot(up, J)) / PI; }
     return vec3(0);
 }

@@ -1,10 +1,10 @@
 // Wnętrze Jowisza poniżej światła dziennego: gaz rozgrzany ściskaniem świeci sam. Dołączaj po jovecloud.glsl.
 // Temperatura z tabeli w src/jupiter.hpp (JOVE), tu wzorem: poniżej 5% błędu między 187 a 1500 km.
-float joveKelvin(float h) { return 537. * pow(max(-h * 1e-3, 90.) / 187., .73); }
+float joveKelvin(float h) { if (ice > 0) return (ice == 1 ? 76. : 72.) + (ice == 1 ? .85e-3 : 1.1e-3) * max(-h, 0.); return 537. * pow(max(-h * 1e-3, 90.) / 187., .73); }
 // Żar ciała doskonale czarnego w trzech barwach (wzór Wiena). Od pierwszego żaru do bieli jasność rośnie sto milionów razy; tu ta skala jest ściśnięta potęgą 0,6.
 vec3 glowOf(float T) { return .085 * exp(min(-14152. * (1. / T - 1. / 1250.), 9.)) * vec3(1., 1.26 * exp(-2573. / T), 3.6 * exp(-7355. / T)); }
 // Piętra skroplonych soli i skał: x chlorek potasu (ok. 350 barów), y siarczek sodu (ok. 800), z krzemiany. Dwa pierwsze według modeli równowagi chemicznej, trzecie w przybliżeniu.
-vec3 saltDecks(float h) { vec3 z = (vec3(h) + vec3(385e3, 520e3, 1120e3)) / vec3(22e3, 34e3, 110e3); return exp(-z * z); }
+vec3 saltDecks(float h) { if (ice > 0) return vec3(0); vec3 z = (vec3(h) + vec3(385e3, 520e3, 1120e3)) / vec3(22e3, 34e3, 110e3); return exp(-z * z); }
 float glowCell(vec3 q, float tile, float ds) { float l = max(log2(ds * 64. / tile), 0.); return (textureLod(shapeT, q / tile, l).r - .54) * .64 + (textureLod(shapeT, q.yzx / tile * 4., l + 2.).r - .54) * .26 + (textureLod(shapeT, q.zxy / tile * 16., l + 4.).r - .54) * .10; }
 // Zwraca światło żaru; thru: ile widać zza niego, far: skąd mniej więcej pochodzi.
 // Sam gaz dawał jednolitą barwną mgłę. Rysunek tworzą chłodne smugi opadające między gorącymi słupami: są gęstsze i ciemniejsze, a od dołu rozświetla je głębia.

@@ -1,8 +1,8 @@
 // Jowisz: barwa chmur z mapy Cassini, ruch pasów i wirów, szczegół drobniejszy niż mapa, spłaszczona bryła i powietrze nad chmurami.
 // Dołączaj po clouds.glsl (shapeT, turn) i po bodies[]. U.gas: (wysokość kamery)*(...) do równania elipsoidy, spłaszczenie, promień równikowy, faza ruchu chmur.
 // Saturn ma 2,4 raza słabsze ciążenie, więc warstwy są mniej więcej dwa razy grubsze: liczymy go wzorami Jowisza w połowie skali. Każda długość wchodząca z U. jest mnożona przez GK, a wychodząca dzielona.
-const float GKS = .5; float GK = U.world == 9 ? GKS : 1., GH = U.h * GK, GR = U.R * GK; bool ringed = U.world == 9; float mapK = GK;   // ringed: liczymy barwę Saturna; mapK: skala, w jakiej podano px
-float degM() { return ringed ? 1.0519e6 * mapK : 1.247e6; }
+const float GKS = .5; float GK = U.world == 9 ? GKS : 1., GH = U.h * GK, GR = U.R * GK; int ice = U.world == 18 ? 1 : U.world == 19 ? 2 : 0; bool ringed = U.world == 9 || ice > 0; float mapK = GK;   // ringed: liczymy barwę Saturna albo lodowego olbrzyma (ice: 1 Uran, 2 Neptun), czyli bez Plamy i cyklonów Jowisza; mapK: skala, w jakiej podano px
+float degM() { return ice == 1 ? 4.461e5 : ice == 2 ? 4.322e5 : ringed ? 1.0519e6 * mapK : 1.247e6; }
 const vec2 SPOT_SIZE = vec2(8.9, 5.4);   // półosie ściany w stopniach; te same w src/jupiter.hpp
 const vec2 SPOT = vec2(-49., -20.2);     // Wielka Czerwona Plama na mapie z grudnia 2000: długość wschodnia i szerokość
 const float FLOW_DAYS = 2.4;             // tyle trwa jedna faza przesuwania wzoru; dwie na zmianę, żeby nic się nie rozciągnęło w nitki
@@ -11,7 +11,9 @@ float joveWind(float la) {
     const float W[27] = float[](5., 20., 35., -5., 30., -10., 30., -20., 45., -60., 10., 135., 95., 90., 105., 50., -25., 40., 150., -30., 30., -15., 30., -5., 25., 5., 5.); float x = clamp((la + 65.) / 5., 0., 25.999); int i = int(x); float f = x - float(i); return mix(W[i], W[i + 1], f * f * (3. - 2. * f));
 }
 float saturnWind(float la) { float e = la / 13.; return 390. * exp(-e * e * e * e * .5) * step(abs(la), 40.) + 60. * cos(radians(la * 24.)) * smoothstep(12., 35., abs(la)) + 95. * exp(-pow((la - 77.) / 2.5, 2.)); }   // prąd równikowy 1400 km/h i prąd sześciokąta
-vec3 joveMap(vec2 ll, float lod) { if (ringed) return textureLod(bodies[8], vec2(ll.x / 360. + .5, .5 - ll.y / 180.), lod).rgb; return textureLod(bodies[3], vec2(ll.x / 360. + .5, .5 - ll.y / 180.), lod).rgb; }
+// Wiatr względem wnętrza, m/s; ringWind przelicza go na promień Jowisza, bo tak dzieli go reszta kodu. Uran: na równiku 180 km/h pod prąd obrotu, w stronę biegunów do 900 km/h z prądem. Neptun: do 1500 km/h pod prąd.
+float ringWind(float la) { float a = abs(la); return ice == 1 ? 2.80 * (-50. * exp(-la * la / 500.) + 240. * exp(-pow((a - 58.) / 18., 2.))) : ice == 2 ? 2.89 * (-400. * exp(-la * la / 1700.) + 230. * exp(-pow((a - 70.) / 11., 2.))) : saturnWind(la) * 1.18; }
+vec3 joveMap(vec2 ll, float lod) { if (ice == 1) return textureLod(bodies[18], vec2(ll.x / 360. + .5, .5 - ll.y / 180.), lod).rgb; if (ice == 2) return textureLod(bodies[19], vec2(ll.x / 360. + .5, .5 - ll.y / 180.), lod).rgb; if (ringed) return textureLod(bodies[8], vec2(ll.x / 360. + .5, .5 - ll.y / 180.), lod).rgb; return textureLod(bodies[3], vec2(ll.x / 360. + .5, .5 - ll.y / 180.), lod).rgb; }
 // Cyklony wokół bieguna: na północy osiem wokół jednego, na południu pięć (Juno). Zwraca jasność wzoru -1..1. a: długość, r: odległość od bieguna w stopniach.
 float joveCyclones(float lon, float colat, bool north) {
     vec2 p = colat * vec2(cos(lon), sin(lon)); int n = north ? 8 : 5; float s = 0.;
@@ -34,20 +36,20 @@ vec4 joveSpot(vec2 ll, float px, float lod, float near, vec2 toSun, float share,
     if (near > 0. && px < 4e4 && dot(toSun, toSun) > 0.) relief += share * (sw.z - swirl(ll + toSun * max(px * 1.8, 1.5e3) / degM(), px, 2.4).z * near) * (1. - smoothstep(1.5e4, 4e4, px));
     return vec4(joveMap(ll + sw.xy * .62, lod), sw.z);
 }
-vec3 joveTint(vec3 c) { if (ringed) return c * vec3(1.0, .97, .90); return pow(max(mix(vec3(dot(c, vec3(.3, .55, .15))), c, 1.22), vec3(0)), vec3(1.45)) * vec3(1.16, 1.0, .84); }   // z jasności mapy na barwę chmur
+vec3 joveTint(vec3 c) { if (ice > 0) return c * .92; if (ringed) return c * vec3(1.0, .97, .90); return pow(max(mix(vec3(dot(c, vec3(.3, .55, .15))), c, 1.22), vec3(0)), vec3(1.45)) * vec3(1.16, 1.0, .84); }   // z jasności mapy na barwę chmur
 // d: kierunek od środka w osiach planety; px: metrów na piksel; toSun: ku Słońcu w stopniach długości i szerokości; relief: o ile jaśniejszy jest stok od strony Słońca.
 vec3 joveColor(vec3 d, float px, vec2 toSun, out float relief) {
-    float la = degrees(asin(clamp(d.z, -1., 1.))), lo = degrees(atan(d.y, d.x)), co = max(cos(radians(la)), .03), lod = max(log2(px / ((ringed ? 105190. * mapK : 124800.) * co)) + log2(max(co, .25)), 0.), pole = smoothstep(66., 78., abs(la)), near = (1. - smoothstep(60e3, 220e3, px)) * (ringed ? .35 : 1.); relief = 0.; vec4 sum = vec4(0); float cs = cos(radians(SPOT.y));
+    float la = degrees(asin(clamp(d.z, -1., 1.))), lo = degrees(atan(d.y, d.x)), co = max(cos(radians(la)), .03), lod = max(log2(px / ((ice > 0 ? 77e3 : ringed ? 105190. * mapK : 124800.) * co)) + log2(max(co, .25)), 0.), pole = smoothstep(66., 78., abs(la)), near = (1. - smoothstep(60e3, 220e3, px)) * (ice > 0 ? .20 : ringed ? .35 : 1.); relief = 0.; vec4 sum = vec4(0); float cs = cos(radians(SPOT.y));
     vec2 s = vec2((mod(lo - SPOT.x + 180., 360.) - 180.) * cs, la - SPOT.y), v = s / vec2(1.62, 1.); float r = ringed ? 99. : length(s / vec2(9.2, 5.6)), core = smoothstep(1.04, .74, r);   // v: Plama ściśnięta do koła
     if (core > 0.) {   // wnętrze Plamy obraca się jak płyta, raz na 6 dni przeciwnie do zegara, więc obrót może trwać bez przewijania
         float a = U.spotTurn; mat2 m = mat2(cos(a), -sin(a), sin(a), cos(a)); vec2 w = m * v, g = m * (toSun * vec2(cs / 1.62, 1.)); sum += core * joveSpot(SPOT + vec2(w.x * 1.62 / cs, w.y), px, lod, near, g * vec2(1.62 / cs, 1.), core, relief); }
     if (core < 1. && pole < 1.) for (int k = 0; k < 2; k++) {   // reszta: dwie fazy przesuwania na zmianę, bo pasy ścierają się ze sobą
         float f = fract(U.gas.w + .5 * float(k)), w = (1. - abs(2. * f - 1.)) * (1. - core), t = (f - .5) * FLOW_DAYS * 86400.; if (w < .004) continue; vec2 ll = vec2(lo, la);
         if (r < 1.7) { float a = 1.0472 * t / 86400. * smoothstep(1.45, .74, r); vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * v; ll = SPOT + vec2(q.x * 1.62 / cs, q.y); }
-        ll.x -= (ringed ? saturnWind(la) * 1.18 : joveWind(la)) * t / (71.4e6 * co) * 57.29578 * smoothstep(1.0, 1.7, r); sum += w * joveSpot(ll, px, lod, near, toSun, w, relief); }
+        ll.x -= (ringed ? ringWind(la) : joveWind(la)) * t / (71.4e6 * co) * 57.29578 * smoothstep(1.0, 1.7, r); sum += w * joveSpot(ll, px, lod, near, toSun, w, relief); }
     else if (core < 1.) sum += (1. - core) * vec4(joveMap(vec2(lo, la), lod), 0.);
     vec3 c = joveTint(sum.rgb); float grain = sum.a;
-    if (ringed && abs(la) > 66.) {   // Sześciokąt na północy (Cassini): zygzak prądu strumieniowego na 78. równoleżniku, w środku oko wiru. Na południu jest tylko okrągły wir
+    if (ringed && ice == 0 && abs(la) > 66.) {   // Sześciokąt na północy (Cassini): zygzak prądu strumieniowego na 78. równoleżniku, w środku oko wiru. Na południu jest tylko okrągły wir
         float co2 = 90. - abs(la), a = radians(lo), six = la > 0. ? mix(1., cos(mod(a, PI / 3.) - PI / 6.) / .955, .78) * (1. - .020 * smoothstep(.40, .52, abs(mod(a, PI / 3.) - PI / 6.))) : 1., R2 = co2 * six; vec2 polar = co2 * vec2(cos(a), sin(a)); vec3 sw = near > 0. ? swirl(polar + 40., px, 1.) * near : vec3(0); float edge = la > 0. ? 12.2 : 15., w = smoothstep(66., 72., abs(la));
         float jet = exp(-pow((R2 - edge) / .55, 2.)) - .6 * exp(-pow((R2 - edge - 1.3) / .6, 2.)), rings2 = .10 * sin(R2 * 3.1 + sw.x) + .07 * sin(R2 * 6.7 + 2.), in3 = smoothstep(edge + 1.5, edge, R2), eye = smoothstep(1.7, 1.2, co2), wall = exp(-pow((co2 - 1.9) / .35, 2.)); vec3 in2 = la > 0. ? vec3(.40, .36, .20) : vec3(.36, .33, .22); vec3 p2 = mix(c, in2, smoothstep(edge + .3, edge - .3, R2) * .65) * (1. + rings2 * in3 * .7 - .36 * jet) * (1. - .62 * eye) + vec3(.16, .14, .09) * wall; c = mix(c, p2, w); grain = mix(grain, sw.z, w); pole = 0.; }
     if (ringed) { pole = 0.; grain *= .55; }   // chmury Saturna leżą głębiej pod mgłą, więc rysunek jest łagodniejszy
@@ -64,7 +66,7 @@ float moonShade(vec3 p) {
     return lit;
 }
 // Ile światła dziennego zostaje na tej wysokości, uśrednione po chmurach. Metan i amoniak zjadają czerwień, więc dzień gaśnie w brudną zieleń.
-vec3 joveLight(float h) { return exp(-max(12e3 - h, 0.) / 24e3) * mix(vec3(1), vec3(.20, .74, .66), smoothstep(5e3, -75e3, h)); }
+vec3 joveLight(float h) { return exp(-max(12e3 - h, 0.) / 24e3) * mix(vec3(1), ice > 0 ? vec3(.04, .44, .74) : vec3(.20, .74, .66), smoothstep(5e3, -75e3, h)); }
 float gasRatio(float h) { return h > 0. ? exp(-h / 24e3) : (1. - h / 60e3) * (1. - h / 60e3); }   // gęstość względem poziomu 1 bara
 // Czysty gaz wzdłuż promienia od kamery do odległości end.
 vec3 joveAir(vec3 d, float end, int N, out vec3 T) {
@@ -73,8 +75,8 @@ vec3 joveAir(vec3 d, float end, int N, out vec3 T) {
     float c = dot(d, S), pr = .0597 * (1. + c * c), pm = .0796 * .64 / pow(1.36 - 1.2 * c, 1.5) * .7 + .024, prev = 0.; bool close = GH < TOP, down = end < 1e29;
     for (int i = 0; i < N; i++) {
         float x = float(i + 1) / float(N); x = close ? x * x : down ? 1. - (1. - x) * (1. - x) : x; float t = s0 + (s1 - s0) * (x + prev) * .5, ds = (s1 - s0) * (x - prev); prev = x; float h = (aa * t * t + 2. * bb * t + cc) / (2. * a); vec3 y = d * t + up0; float mu0 = dot(normalize(y + A * (q * dot(y, A))), S), n = gasRatio(h);
-        vec3 ray = vec3(2.1, 4.3, 10.) * 1e-6 * n, gone = vec3(3.6, .5, .9) * 1e-6 * n * smoothstep(5e3, -30e3, h); float haze = 3.5e-6 * exp(-max(h, 0.) / 20e3); vec3 sun = smoothstep(-.04, .10, mu0) * exp(-vec3(.05, .10, .24) * min(n, 1.) / max(mu0, .12)) * joveLight(h), ext = ray + gone + haze;
-        vec3 S1 = sun * (ray * mix(.27, pr, smoothstep(-12e3, 12e3, h)) + haze * vec3(.86, .82, .74) * mix(.24, pm, smoothstep(-12e3, 12e3, h))), st = exp(-ext * ds); sum += T * S1 * (1. - st) / max(ext, vec3(1e-12)); T *= st; if (T.g < .003) break;
+        vec3 ray = (ice > 0 ? vec3(2.0, 4.0, 6.4) : vec3(2.1, 4.3, 10.)) * 1e-6 * n, gone = (ice > 0 ? vec3(9., 1.3, .3) : vec3(3.6, .5, .9)) * 1e-6 * n * (ice > 0 ? smoothstep(70e3, -20e3, h) : smoothstep(5e3, -30e3, h)); float haze = 3.5e-6 * exp(-max(h, 0.) / 20e3); vec3 sun = smoothstep(-.04, .10, mu0) * exp(-vec3(.05, .10, .24) * min(n, 1.) / max(mu0, .12)) * joveLight(h), ext = ray + gone + haze;
+        vec3 S1 = sun * (ray * mix(.27, pr, smoothstep(-12e3, 12e3, h)) + haze * (ice > 0 ? vec3(.74, .86, .90) : vec3(.86, .82, .74)) * mix(.24, pm, smoothstep(-12e3, 12e3, h))), st = exp(-ext * ds); sum += T * S1 * (1. - st) / max(ext, vec3(1e-12)); T *= st; if (T.g < .003) break;
     }
     return sum;
 }

@@ -1,21 +1,23 @@
 // Pierścienie Saturna. Przezroczystość co 8 km z zakrycia gwiazdy (Cassini), bodies[10]: barwa i krycie patrząc prostopadle. Drobniejsze rowki i bryły lodu są wymyślone; bryły mają prawdziwe rozmiary.
 // Dołączaj po clouds.glsl (shapeT) i po bodies[]. Odległości w metrach.
-const float RIN = 74e6, RSPAN = 67e6, RTEX = 8192., SQ = 1.10860;   // zakres tekstury i spłaszczenie planety
-vec4 ringAt(float r, float lod) { float x = (r - RIN) / RSPAN; if (x <= 0. || x >= 1.) return vec4(0); return textureLod(bodies[10], vec2(x, .5), lod); }
+// Uran (18): 13 wąskich, czarnych pierścieni z zakryć gwiazd; Neptun (19): prawie niewidoczne pasma pyłu. ringOf wybiera planetę: zakres tekstury, promień i spłaszczenie.
+float RIN, RSPAN, SQ, RBALL; int ringId = -1;
+void ringOf(int id) { if (id == ringId) return; ringId = id; if (id == 18) { RIN = 37e6; RSPAN = 15e6; SQ = 1.02347; RBALL = 25559e3; } else if (id == 19) { RIN = 41e6; RSPAN = 23e6; SQ = 1.01738; RBALL = 24764e3; } else { RIN = 74e6; RSPAN = 67e6; SQ = 1.10860; RBALL = 60268e3; } }
+vec4 ringAt(float r, float lod) { float x = (r - RIN) / RSPAN; if (x <= 0. || x >= 1.) return vec4(0); if (ringId == 18) return textureLod(bodies[21], vec2(x, .5), lod); if (ringId == 19) return textureLod(bodies[22], vec2(x, .5), lod); return textureLod(bodies[10], vec2(x, .5), lod); }
 float ringTau(float a) { return -log(max(1. - a, .0009)); }
 // Cień planety na pierścieniach. v: punkt od środka planety, A: oś obrotu.
 float globeShade(vec3 v, vec3 A, vec3 S, float px) {
-    vec3 q = v + A * ((SQ - 1.) * dot(v, A)), s = S + A * ((SQ - 1.) * dot(S, A)); s = normalize(s); float b = dot(q, s); if (b > 0.) return 1.; float d = sqrt(max(dot(q, q) - b * b, 0.)), soft = max(-b * 4.7e-4 * U.sunSize * 10., px) + 3e4; return smoothstep(-soft, soft, d - 60268e3);
+    vec3 q = v + A * ((SQ - 1.) * dot(v, A)), s = S + A * ((SQ - 1.) * dot(S, A)); s = normalize(s); float b = dot(q, s); if (b > 0.) return 1.; float d = sqrt(max(dot(q, q) - b * b, 0.)), soft = max(-b * 4.7e-4 * U.sunSize * 10., px) + 3e4; return smoothstep(-soft, soft, d - RBALL);
 }
 // Cień pierścieni na planecie: ile światła przechodzi. v: punkt od środka planety.
 float ringShade(vec3 v, vec3 A, vec3 S, float px) {
-    float m = dot(S, A), z = dot(v, A); if (z * m >= 0. || abs(m) < 1e-4) return 1.; float t = -z / m; vec3 h = v + S * t; float r = length(h - A * dot(h, A)); vec4 k = ringAt(r, clamp(log2(max((t * 1e-3 + px) / abs(m) / 8179., 1.)), 1.5, 9.)); return mix(.10, 1., pow(max(1. - k.a, 1e-4), 1. / abs(m)));   // reszta to światło odbite od pierścieni i mgły
+    float m = dot(S, A), z = dot(v, A); if (z * m >= 0. || abs(m) < 1e-4) return 1.; float t = -z / m; vec3 h = v + S * t; float r = length(h - A * dot(h, A)); vec4 k = ringAt(r, clamp(log2(max((t * 1e-3 + px) / abs(m) / (RSPAN / 8192.), 1.)), 1.5, 9.)); return mix(.10, 1., pow(max(1. - k.a, 1e-4), 1. / abs(m)));   // reszta to światło odbite od pierścieni i mgły
 }
 float grit1(int i) { uint n = uint(i) * 0x9E3779B1u; n ^= n >> 15; n *= 0x2C1B3C6Du; n ^= n >> 13; n *= 0x297A2D39u; n ^= n >> 15; return float(n >> 8) / 8388608. - 1.; }
 // Płaszczyzna pierścieni wzdłuż promienia d. C: środek Saturna względem kamery, A: oś, self: kamera jest w układzie Saturna (dokładne położenie z U.ring). Zwraca światło i krycie, t: odległość.
 vec4 rings(vec3 d, vec3 C, vec3 A, vec3 S, bool self, out float t) {
     float z0 = self ? U.ring.z : -dot(C, A), dn = dot(d, A); t = 1e30; if (z0 * dn >= 0.) return vec4(0); t = -z0 / dn; vec3 v = d * t - C; v -= A * dot(v, A); float r = length(v), mu = abs(dn), px = t * 2. * U.ty / float(U.res.y); if (r < RIN * .98 || r > (RIN + RSPAN) * 1.02) return vec4(0);
-    vec3 R = v / r, F = d - A * dn; float e = dot(R, F) / max(length(F), 1e-4), foot = px * sqrt(e * e / max(mu * mu, 1e-5) + 1. - e * e); vec4 k = ringAt(r, max(log2(foot / 8179.) + .15, 0.)); if (k.a < .002) return vec4(0); float tau = ringTau(k.a);
+    vec3 R = v / r, F = d - A * dn; float e = dot(R, F) / max(length(F), 1e-4), foot = px * sqrt(e * e / max(mu * mu, 1e-5) + 1. - e * e); vec4 k = ringAt(r, max(log2(foot / (RSPAN / 8192.)) + .15, 0.)); if (k.a < .0006) return vec4(0); float tau = ringTau(k.a);
     if (self && foot < 6e3) {   // rowki drobniejsze niż pomiar: fale gęstości aż do kilkudziesięciu metrów
         vec3 c0 = -C - A * dot(-C, A); float rc = U.ring.x + U.ring.y; vec3 rd = normalize(c0); float x = dot(d, rd) * t, y = dot(d, cross(A, rd)) * t, dr = (2. * rc * x + x * x + y * y) / (rc + sqrt((rc + x) * (rc + x) + y * y)), s = 0.; int hi = int(U.ring.x / 65536.);
         for (int o = 0; o < 9; o++) { float L = 16384. / float(1 << o), w = 1. - smoothstep(.16, .45, foot / L); if (w <= 0.) break; float u = (U.ring.y + dr) / L, b = floor(u), f = u - b; f = f * f * (3. - 2. * f); int i = int(b) + hi * int(65536. / L) + o * 7919; s += w * mix(grit1(i), grit1(i + 1), f) * (o < 3 ? .34 : .24); }
@@ -24,7 +26,7 @@ vec4 rings(vec3 d, vec3 C, vec3 A, vec3 S, bool self, out float t) {
     float a = 1. - exp(-tau / max(mu, .01));
     if (side > 0.) lit = mu0 / (mu0 + mu) * (1. - exp(-tau * (1. / mu + 1. / mu0))) * 1.5 + .10 * a * sqrt(mu0); else { float q = abs(mu0 - mu) < .004 ? tau / mu * exp(-tau / mu) : mu0 / (mu0 - mu) * (exp(-tau / mu0) - exp(-tau / mu)); lit = max(q, 0.) * .9 + .012 * a; }
     lit *= sqrt(max(mu0, .10) / mu0) * mix(1., 1.5, smoothstep(.25, .05, mu0));   // przy niskim Słońcu grube pierścienie i tak są jasne: bryły świecą na siebie nawzajem
-    float shade = globeShade(v, A, S, px); vec3 col = k.rgb * (lit * back * shade * 1.05 / PI + .0011 * a * smoothstep(RIN + RSPAN, RIN, r)); if (self) { float near = smoothstep(260., 900., t); a *= near; col *= near; } return vec4(col, a);
+    float shade = globeShade(v, A, S, px); vec3 col = k.rgb * (ringId == 18 ? .35 : 1.) * (lit * back * shade * 1.05 / PI + .0011 * a * smoothstep(RIN + RSPAN, RIN, r)); if (self) { float near = smoothstep(260., 900., t); a *= near; col *= near; } return vec4(col, a);
 }
 // Wnętrze pierścienia: warstwa grubości ok. 20 m z brył lodu od decymetrów do kilku metrów. Kamera krąży razem z nimi, położenie względem brył niesie U.walk.
 const float SLAB = 14., CELL = 7.;   // cztery piętra kratek: bryła nigdy nie wystaje poza kratkę, więc nic jej nie ucina

@@ -2,6 +2,7 @@
 // Powietrze: gęstość na każdej wysokości i wynikające z niej rozpraszanie światła. Wszystko w metrach, kolory RGB.
 #include "solar.hpp"
 #include "saturn.hpp"
+#include "ice.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -61,6 +62,8 @@ inline double venusProfile(double z) { return 53 * std::exp(-std::max(z - 4000, 
 inline double titanProfile(double z) { return 4.4 * std::exp(-std::max(z - 2500, 0.) / 20'000); }
 inline constexpr Atmosphere VENUS_AIR{190e3, 65, venusProfile, {}, 0, .97, 24e3, {}, 1, 1};
 inline constexpr Atmosphere TITAN_AIR{420e3, 5.3, titanProfile, {}, 0, .97, 24e3, {}, 1, 1};
+inline constexpr Atmosphere URANUS_AIR{5e5, .418, uranusProfile, {}, 0, .97, 24e3, {}, 1, 1, true};
+inline constexpr Atmosphere NEPTUNE_AIR{4e5, .441, neptuneProfile, {}, 0, .97, 24e3, {}, 1, 1, true};
 inline constexpr Atmosphere SATURN_AIR{6e5, .1, saturnProfile, {}, 0, .97, 24e3, {}, 1, 1, true};
 inline constexpr Atmosphere SUN_AIR{3e6, .1, sunProfile, {}, 0, .97, 24e3, {}, 1, 1, true};
 inline constexpr Atmosphere JUPITER_AIR{300e3, .167, joveProfile, {2.1e-6, 4.3e-6, 10e-6}, 8e-6, .97, 24e3, {}, 1, 1, true};
