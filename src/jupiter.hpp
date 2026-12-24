@@ -5,10 +5,12 @@
 #include <cmath>
 struct GasPoint { double depth, bar, kelvin, density; };        // km pod poziomem 1 bara, bar, K, kg/m3
 inline constexpr std::array<GasPoint, 25> JOVE{{{-320, 1e-7, 900, 3e-9}, {-160, 1e-3, 160, 1.7e-4}, {-50, .1, 110, .025}, {0, 1, 166, .167}, {20, 2, 206, .27}, {50, 5, 270, .52}, {90, 10, 340, .84}, {132, 22, 425, 1.44}, {187, 50, 537, 2.55}, {246, 100, 654, 4.13}, {319, 200, 795, 6.63}, {444, 500, 1029, 12.1}, {570, 1e3, 1251, 18.6}, {858, 3e3, 1678, 35.6}, {1375, 1e4, 2308, 68.2}, {3660, 1e5, 3724, 220}, {7000, 4.7e5, 4950, 466}, {10100, 1.05e6, 6000, 694}, {14000, 2.16e6, 7575, 997}, {20000, 4.79e6, 9855, 1485}, {28000, 1.01e7, 12590, 2152}, {38000, 1.89e7, 15500, 2950}, {50000, 3.04e7, 18140, 3742}, {62000, 3.9e7, 19690, 4237}, {71492, 4.13e7, 20070, 4362}}};
-inline GasPoint joveAt(double height) { // height: m nad poziomem 1 bara, ujemna w głębi
-    const double d = std::clamp(-height / 1000, JOVE.front().depth, JOVE.back().depth); size_t i = 1; while (i + 1 < JOVE.size() && JOVE[i].depth < d) i++; const GasPoint &a = JOVE[i - 1], &b = JOVE[i]; const double t = (d - a.depth) / (b.depth - a.depth);
+// Między wierszami tabeli wszystko rośnie wykładniczo. height: m nad poziomem 1 bara, ujemna w głębi.
+template <size_t N> GasPoint gasRow(const std::array<GasPoint, N>& T, double height) {
+    const double d = std::clamp(-height / 1000, T.front().depth, T.back().depth); size_t i = 1; while (i + 1 < N && T[i].depth < d) i++; const GasPoint &a = T[i - 1], &b = T[i]; const double t = (d - a.depth) / (b.depth - a.depth);
     auto mix = [&](double x, double y) { return std::exp(std::log(x) * (1 - t) + std::log(y) * t); }; return {d, mix(a.bar, b.bar), mix(a.kelvin, b.kelvin), mix(a.density, b.density)};
 }
+inline GasPoint joveAt(double height) { return gasRow(JOVE, height); }
 // Wielka Czerwona Plama: metry od ściany wiru, ujemne w środku. lat, lon w stopniach; półosie i środek jak SPOT w gas.glsl.
 inline double spotRim(double lat, double lon) { const double x = std::remainder(lon + 49, 360.) * std::cos(20.2 * 3.14159265358979 / 180) / 8.9, y = (lat + 20.2) / 5.4, r = std::max(std::hypot(x, y), .02); return (r - 1) * 1.245e6 / std::max(std::hypot(x / 8.9, y / 5.4) / r, .02); }
 // Wiatr wokół Plamy, m/s: najsilniejszy tuż za ścianą (ok. 430 km/h), w samym środku prawie cisza. maw: siła ryku 0-1, h: wysokość nad 1 barem.

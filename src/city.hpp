@@ -116,10 +116,11 @@ struct City {
         std::vector<uint8_t> gone(info.size()); for (size_t i = 0; i < info.size(); i++) gone[i] = given(info[i].x, info[i].y); std::vector<uint32_t> keep; keep.reserve(index.size()); uint32_t from = 0;
         for (int c = 0; c < GRID * GRID; c++) { const uint32_t to = first[c + 1], at = uint32_t(keep.size()); for (uint32_t i = from; i < to; i += 3) if (!gone[verts[index[i]].id & 0xFFFFFFF]) keep.insert(keep.end(), &index[i], &index[i] + 3); from = to; first[c] = at; } first[GRID * GRID] = uint32_t(keep.size()); index = std::move(keep);
     }
+    static void spline(double f, double* w) { w[0] = (1 - f) * (1 - f) * (1 - f) / 6; w[1] = (4 - 6 * f * f + 3 * f * f * f) / 6; w[3] = f * f * f / 6; w[2] = 1 - w[0] - w[1] - w[3]; } // wagi krzywej B-sklejanej
     // Mapa gruntu gładką krzywą, jak cityPlan w cityground.glsl.
     double smooth(double x, double y, int channel) const {
         const double u = (x + half) / (2 * half) * side - .5, v = (y + half) / (2 * half) * side - .5; const int i = int(std::floor(u)), j = int(std::floor(v)); double p[4], q[4], s = 0;
-        auto spline = [](double f, double* w) { w[0] = (1 - f) * (1 - f) * (1 - f) / 6; w[1] = (4 - 6 * f * f + 3 * f * f * f) / 6; w[3] = f * f * f / 6; w[2] = 1 - w[0] - w[1] - w[3]; }; spline(u - i, p); spline(v - j, q);
+        spline(u - i, p); spline(v - j, q);
         for (int m = 0; m < 4; m++) for (int k = 0; k < 4; k++) s += p[k] * q[m] * (ground[(size_t(std::clamp(j + m - 1, 0, side - 1)) * size_t(side) + size_t(std::clamp(i + k - 1, 0, side - 1))) * 4 + size_t(channel)] - 128) / 10.; return s;
     }
     // Trawnik wyżej, jezdnia niżej od chodnika; jak cityStep w cityground.glsl.
@@ -132,7 +133,7 @@ struct City {
         if (!cells) return coarse; const double e = std::max(std::abs(x), std::abs(y)) / half; if (e > .997) return coarse;
         auto at2 = [&](int i, int j, int c) { return relief[(size_t(std::clamp(j, 0, cells - 1)) * size_t(cells) + size_t(std::clamp(i, 0, cells - 1))) * 2 + size_t(c)] * .02 - 100; };
         const double u = (x + half) / (2 * half) * cells - .5, v = (y + half) / (2 * half) * cells - .5; const int i = int(std::floor(u)), j = int(std::floor(v)); const double a = u - i, b = v - j;
-        auto spline = [](double f, double* w) { w[0] = (1 - f) * (1 - f) * (1 - f) / 6; w[1] = (4 - 6 * f * f + 3 * f * f * f) / 6; w[3] = f * f * f / 6; w[2] = 1 - w[0] - w[1] - w[3]; }; double p[4], q[4]; spline(a, p); spline(b, q);
+        double p[4], q[4]; spline(a, p); spline(b, q);
         double land = 0; for (int m = 0; m < 4; m++) for (int k = 0; k < 4; k++) land += p[k] * q[m] * at2(i + k - 1, j + m - 1, 0);
         const double water = (at2(i, j, 1) * (1 - a) + at2(i + 1, j, 1) * a) * (1 - b) + (at2(i, j + 1, 1) * (1 - a) + at2(i + 1, j + 1, 1) * a) * b;
         auto smooth = [](double lo, double hi, double t) { t = std::clamp((t - lo) / (hi - lo), 0., 1.); return t * t * (3 - 2 * t); }; const double wet = smooth(-3.2, .2, edge(x, y, 1)), w = 1 - smooth(.90, .985, e);

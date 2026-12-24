@@ -14,8 +14,9 @@
 
 struct Sample {
     double t; dvec3 pos, heading; double pitch, days; dvec3 blown, blown2; double exposure, scale, gpuMs, frameMs, flags; // flags: 1 chmury, 2 drzewa, 4 zaznaczony błąd; część ułamkowa to przechył kamery (obroty)
-    static constexpr double CLOUDS = 1, TREES = 2, MARK = 4, ON_MOON = 64, ON_MARS = 128, ON_JUPITER = 256, ON_IO = 512, ON_EUROPA = 1024, ON_GANYMEDE = 2048, ON_CALLISTO = 4096, ON_SUN = 8192, ON_SATURN = 16384, ON_IAPETUS = 32768, ON_PLUTO = 65536, ON_CHARON = 131072;
-    const Planet* planet() const { return has(ON_MOON) && MOON.terrain ? &MOON : has(ON_MARS) && MARS.terrain ? &MARS : has(ON_JUPITER) ? &JUPITER : has(ON_IO) && IO.terrain ? &IO : has(ON_EUROPA) && EUROPA.terrain ? &EUROPA : has(ON_GANYMEDE) && GANYMEDE.terrain ? &GANYMEDE : has(ON_CALLISTO) && CALLISTO.terrain ? &CALLISTO : has(ON_SUN) ? &SUN : has(ON_SATURN) ? &SATURN : has(ON_IAPETUS) && IAPETUS.terrain ? &IAPETUS : has(ON_PLUTO) && PLUTO.terrain ? &PLUTO : has(ON_CHARON) && CHARON.terrain ? &CHARON : &EARTH; }
+    static constexpr double CLOUDS = 1, TREES = 2, MARK = 4;
+    static double on(const Planet& p) { return p.id ? double(32 << p.id) : 0; } // znacznik świata; Ziemia nie ma żadnego
+    const Planet* planet() const { for (const Planet* p : WORLDS) if (p->id && has(on(*p)) && p->open()) return p; return &EARTH; }
     bool has(double f) const { return int(flags) & int(f); }
     Flight flight() const { Flight f; f.pos = pos; f.heading = heading; f.pitch = pitch; f.roll = (flags - std::floor(flags)) * 2 * std::numbers::pi; return f; }
     Sky sky() const { return {days, blown, blown2}; }
