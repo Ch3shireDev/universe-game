@@ -11,7 +11,7 @@ layout(set=0, binding=0, scalar) uniform UB {
       // osie planety w układzie kamery; wysokość gruntu pod kamerą
     vec3 sun; float Rt; vec3 starE; float exposure; vec3 starN; float top; vec3 starU; int air;
     vec3 rayleigh; float hazeScatter; vec3 ozone; float hazeExt; vec3 sunSeen; float mist; vec2 jitter, prevJitter; int taa, look; float bend, focus; vec2 prevTan; vec3 rushDir; float streak, heat, burst; vec3 oldTown; float oldOn; vec3 oldAxis; float wet, grime, rt; int cars; int world, plots, plotFrom; vec3 other[7]; float otherR[7]; vec3 otherAx[21]; int otherId[7]; ivec4 plot[8]; vec2 plotInfo[8]; vec4 camp[3]; vec4 sky1, sky2;   // pogoda przy kamerze: śnieg na ziemi, deszcz mm/h, sypiący śnieg mm/h, wiatr; zamieć, liście, przyspieszona droga opadu, jesień; opóźniona pora roku i kierunek
-    vec3 fall; float late, fallSign; vec4 visor, gas; float visorRun, sunSize, spotTurn, chill, crush, ember; vec3 core; float sense; vec4 bolt[3]; vec4 dust, dustAt[8], dustIs[8], dustGo[8];   // Mars: pył poza burzami, pył nad kamerą, liczba burz, wiatr m/s; środki burz; promień m i grubość optyczna
+    vec3 fall; float late, fallSign; vec4 visor, gas; float visorRun, sunSize, spotTurn, chill, crush, ember; vec3 core; float sense; vec4 bolt[3], swirl; vec4 dust, dustAt[8], dustIs[8], dustGo[8];   // Mars: pył poza burzami, pył nad kamerą, liczba burz, wiatr m/s; środki burz; promień m i grubość optyczna
       // world: 0 Ziemia, 1 Księżyc; other: środek drugiego ciała względem kamery i jego osie; plot: lądowiska (ściana, x, y, najniższy punkt)
    
     Box box[8]; Quad quad[24];

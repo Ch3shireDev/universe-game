@@ -10,15 +10,21 @@ Site joveSite(vec3 p) {
     float l = dot(m, vec3(.3, .55, .15)), pole = smoothstep(62., 74., abs(la)); m = mix(m, vec3(.30, .33, .36), pole); return Site(m, mix(smoothstep(.20, .52, l), .45, pole), smoothstep(.015, .09, m.b - m.r) * (1. - smoothstep(.34, .55, l)) * (1. - pole), rim, along, turn(p) + U.drift, turn(vec3(g / max(length(g), 1e-6), 0)), turn(vec3(ga, 0)));
 }
 float jshape(vec3 q, float tile, float size) { return textureLod(shapeT, q / tile, log2(max(size * 128. / tile, 1.))).r - .54; }
-// Wielka Czerwona Plama z bliska. Wokół niej naprawdę leży cieplejszy pas z rzadszymi chmurami; za nim wyrastają piętra wiru. Wir jest prawdziwy, a wysokość (ok. 100 km zamiast kilku) i tempo (ok. 7 razy) podkręcone, żeby było go widać.
+// Wielka Czerwona Plama z bliska. Wokół niej naprawdę leży cieplejszy pas z rzadszymi chmurami; za nim wyrastają piętra wiru. Wir jest prawdziwy, a wysokość (ok. 100 km zamiast kilku) i tempo (ok. 45 razy) podkręcone, żeby było go widać.
 vec3 spotWall(vec3 q, float h, Site s, float size, out float moat) {
-    float D = s.rim + dot(q - s.at, s.gRim), A = s.along + dot(q - s.at, s.gAlong); moat = smoothstep(-5e3, 35e3, D) * (1. - smoothstep(210e3, 330e3, D)); if (D > 1.0e5 || D < -2.6e6) return vec3(0);
-    vec3 a = vec3(A * .5 + h * 1.5 - U.wind * 440., D, h * 1.1); float big = jshape(a, 131072., size), mid = jshape(a.yzx, 32768., size), fine = size < 2500. ? jshape(a.zxy, 8192., size) * (1. - smoothstep(1200., 2500., size)) : 0., grain = size < 500. ? jshape(a, 2048., size) * (1. - smoothstep(250., 500., size)) : 0.;
+    float D = s.rim + dot(q - s.at, s.gRim), A = s.along + dot(q - s.at, s.gAlong); moat = smoothstep(-1.4e6, -9e5, D) * (1. - smoothstep(210e3, 330e3, D)); vec3 rags = vec3(0);
+    if (D > -2e4 && D < 2.6e5 && h > -34e3 && h < 17e3) {   // strzępy porwane ze ściany, pędzące przez rów tuż obok statku: po nich najlepiej widać prędkość
+        float x = A * .42 - U.wind * 36.409 * 100., n = jshape(vec3(x, D, h * 1.6), 32768., size) * .8 + jshape(vec3(D, h * 2., x), 8192., size) * .75; if (size < 700.) n += jshape(vec3(h * 2., x, D), 2048., size) * .4 * (1. - smoothstep(350., 700., size));
+        rags = vec3(1, .5, 0) * 4.0e-4 * smoothstep(.235, .40, n - .05 * smoothstep(6e4, 2.2e5, D)) * smoothstep(-34e3, -20e3, h) * smoothstep(17e3, 5e3, h); }
+    if (D > 1.0e5 || D < -2.6e6) return rags;
+    float run = A * .5 + h * 1.5;   // prędkości to całe kafle na godzinę (36,409 m/s), bo zegar U.wind co godzinę wraca do zera; drobniejsze strzępy pędzą szybciej niż wielkie kłęby
+    vec3 a = vec3(run - U.wind * 36.409 * 72., D, h * 1.1), a2 = vec3(run - U.wind * 36.409 * 84., a.yz), a3 = vec3(run - U.wind * 36.409 * 96., a.yz); float big = jshape(a, 131072., size), mid = jshape(a2.yzx, 32768., size), fine = size < 2500. ? jshape(a3.zxy, 8192., size) * (1. - smoothstep(1200., 2500., size)) : 0., grain = size < 500. ? jshape(a3, 2048., size) * (1. - smoothstep(250., 500., size)) : 0.;
     float edge = D + big * 95e3 + mid * 48e3 + fine * 18e3 + grain * 6e3 - max(h, 0.) * .12;
     float top = 36e3 + 38e3 * smoothstep(-50e3, -72e3, edge) + 36e3 * smoothstep(-185e3, -215e3, edge) + big * 46e3 + mid * 16e3; top = mix(top, 26e3 + big * 24e3, smoothstep(-9e5, -2.4e6, D));   // piętra jak w torcie weselnym (tak opisuje ją zespół Hubble'a), najwyższe w głębi; daleko za horyzontem opadają do zwykłego pokładu
-    float body = smoothstep(3e3, -8e3, edge) * smoothstep(top + 2e3, top - 12e3 - 8e3 * abs(mid), h) * smoothstep(JLOW, JLOW + 6e3, h); if (body <= 0.) return vec3(0); body *= clamp(.62 + mid * 1.6 + fine * 1.4, .06, 1.3);
-    float pale = smoothstep(4e3, 46e3, h + mid * 60e3), wet = smoothstep(-26e3, -46e3, h); return body * vec3(pale, max(1. - pale - wet, .0), wet) * vec3(1.5e-3, 1.5e-3, 2.4e-3);
+    float body = smoothstep(3e3, -8e3, edge) * smoothstep(top + 2e3, top - 12e3 - 8e3 * abs(mid), h) * smoothstep(JLOW, JLOW + 6e3, h); if (body <= 0.) return rags; body *= clamp(.62 + mid * 1.6 + fine * 1.4, .06, 1.3);
+    float pale = smoothstep(4e3, 46e3, h + mid * 60e3), wet = smoothstep(-26e3, -46e3, h); return rags + body * vec3(pale, max(1. - pale - wet, .0), wet) * vec3(1.5e-3, 1.5e-3, 2.4e-3);
 }
+// moat: gdzie nie ma zwykłego pokładu: w rowie i w samej ścianie (stałby w miejscu, gdy ona pędzi).
 // Osłabianie światła przez każde piętro, 1/m. size: potrzebny szczegół.
 vec3 joveDensity(vec3 q, float h, Site s, float size) {
     if (h > JWALL || h < JLOW) return vec3(0); vec3 wall = vec3(0); float moat = 0.; if (s.rim < 8e5 && s.rim > -2.8e6) wall = spotWall(q, h, s, size, moat); if (h > JTOP || moat > .985) return wall; vec3 w0 = vec3(jshape(q, 65536., size), jshape(q.zxy, 65536., size), jshape(q.yzx, 65536., size)); float wide = jshape(q + w0 * 2.6e4, 262144., size), far = jshape(q.yzx + 7e4 + w0 * 5e4, 524288., size), storm = smoothstep(.075, .16, far) * (1. - s.hot);

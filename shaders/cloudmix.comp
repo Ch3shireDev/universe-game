@@ -8,7 +8,8 @@ void main() {
     ivec2 g = ivec2(gl_GlobalInvocationID.xy), n = (U.res + 1) / 2; if (any(greaterThanEqual(g, n))) return;
     vec4 now = texelFetch(tex[T_CLOUD], g, 0), lo = now, hi = now, avg = vec4(0);
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec4 v = texelFetch(tex[T_CLOUD], clamp(g + ivec2(x, y), ivec2(0), n - 1), 0); lo = min(lo, v); hi = max(hi, v); avg += v / 9.; }
-    float t = texelFetch(tex[T_FAR], g, 0).r; vec3 q = ray(vec2(g * 2) + .5) * t - U.prevPos; float z = dot(q, U.prevFwd);
+    float t = texelFetch(tex[T_FAR], g, 0).r; vec3 q = ray(vec2(g * 2) + .5) * t - U.prevPos; if (U.world == 3 && U.swirl.z < 4e5) { vec2 s = U.swirl.xy, o2 = normalize(s + 1e-9); if (U.swirl.z + dot(ray(vec2(g * 2) + .5).xy * t, vec2(o2.y, -o2.x)) < 2.3e5) q.xy -= s; }   // ściana Czerwonej Plamy płynie, więc historia też musi
+    float z = dot(q, U.prevFwd);
     vec4 o = avg;
     if (U.reset == 0 && z > 0.) {
         vec2 uv = vec2(dot(q, U.prevRight) / U.prevTan.x, -dot(q, U.prevUp) / U.prevTan.y) / z * .5 + .5;

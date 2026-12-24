@@ -14,6 +14,8 @@ inline double spotRim(double lat, double lon) { const double x = std::remainder(
 // Wiatr wokół Plamy, m/s: najsilniejszy tuż za ścianą (ok. 430 km/h), w samym środku prawie cisza. maw: siła ryku 0-1, h: wysokość nad 1 barem.
 inline double spotWind(double rim) { return 120 * (rim < -2e5 ? std::exp((rim + 2e5) / 2.6e6) : std::exp(-std::pow((rim + 2e5) / 5.5e5, 2))); }
 inline double spotMaw(double rim, double h) { return std::exp(-std::abs(rim) / (rim > 0 ? 2.6e5 : 9e5)) * std::exp(-std::max(h - 8e4, 0.) / 5e4) * std::exp(-std::max(-h - 4e5, 0.) / 1.5e5); }
+// Kierunek wiatru wokół Plamy (wschód, północ), przeciwnie do ruchu wskazówek zegara.
+inline void spotFlow(double lat, double lon, double& east, double& north) { const double x = std::remainder(lon + 49, 360.) * std::cos(20.2 * 3.14159265358979 / 180) / 8.9, y = (lat + 20.2) / 5.4, u = -y / 5.4, v = x / 8.9, l = std::max(std::hypot(u, v), 1e-9); east = u / l; north = v / l; }
 // Tempo zejścia: droga, na której ciśnienie rośnie e razy, w pół minuty. W gęstym gazie zwykły statek opadałby 60 m/s i do żaru leciałby kilka godzin,
 // więc poniżej chmur pole ochronne rozsuwa gaz. To umowność gry; kilometry i ciśnienia na liczniku są prawdziwe.
 inline double joveShield(double h) { const double t = std::clamp((-h - 60e3) / 90e3, 0., 1.); return t * t * (3 - 2 * t); }
