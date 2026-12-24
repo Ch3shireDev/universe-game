@@ -12,7 +12,7 @@ struct Rays {
     struct Chunk { int city; double x, y, top; uint32_t id; };
     struct Car { float x, y, z, ax, ay, sx, sy, sz; int city; uint32_t seed; };
     static constexpr uint32_t FIXED = 3000, TREES = 2048; static constexpr float REACH = 1500;
-    std::vector<Accel> pieces, groves; std::vector<Chunk> chunks; std::vector<Piece> table; std::vector<Car> cars; std::vector<uint32_t> carCell; Accel box, all; Buf list, listIn, pieceBuf, groveAt, scratch; bool on = false; uint32_t used = 0;
+    std::vector<Accel> pieces, groves; std::vector<Chunk> chunks; std::vector<Piece> table; std::vector<Car> cars; Accel box, all; Buf list, listIn, pieceBuf, groveAt, scratch; bool on = false; uint32_t used = 0;
 
     static VkAccelerationStructureGeometryKHR shape(VkDeviceAddress v, uint32_t stride, uint32_t verts, VkDeviceAddress ix, bool opaque) {
         VkAccelerationStructureGeometryKHR g{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR}; g.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR; g.flags = opaque ? VK_GEOMETRY_OPAQUE_BIT_KHR : VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR; auto& t = g.geometry.triangles; t = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR};

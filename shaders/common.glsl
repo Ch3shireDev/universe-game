@@ -5,7 +5,7 @@ struct Quad { ivec4 dst; ivec2 src; float alpha; int pad; };
 struct CityFrame { vec3 pos, ax, ay, az; float extent; };   // środek miasta i jego osie względem kamery
 layout(set=0, binding=0, scalar) uniform UB {
     vec3 right; float tx; vec3 up; float ty; vec3 fwd; float R;
-    ivec2 res; float h, cc; float sinLat, cosLat, lat, lon; int boxes, quads;
+    ivec2 res; float h, cc; int boxes, quads;
     vec3 axis[3]; float groundH; vec4 camInv; uint camFace, camX, camY; float camFx, camFy;
     vec3 drift, drift2; float day, season; vec3 prevPos, prevRight, prevUp, prevFwd; ivec2 prevRes, outRes; uint frame; int reset, clouds; float wind; int trees; vec4 storms[28], storms2[28]; vec3 lightX, lightY; vec2 lightOff; float lightSpan; vec2 farOff; float farSpan; int cities; CityFrame city[4];
       // osie planety w układzie kamery; wysokość gruntu pod kamerą

@@ -58,7 +58,7 @@ Surface facade(vec2 uv, float height, float area, uint seed, float dark, Look L)
         float every = 2. + floor(h1(seed + 34u) * 4.), col = mod(id.x, every); bool odd = col < .5 && h1(seed + 35u) < .6;   // co trzecia, czwarta oś jest inna: klatka schodowa, łazienki
         wide *= mix(.70, 1.42, a1); tall *= mix(.80, 1.26, a2); if (odd) { wide *= h1(seed + 37u) < .5 ? .46 : 1.35; cut = int(h1(fk + 38u) * 7.99); if (h1(seed + 39u) < .4) { sill += .14; tall *= .62; } } wide = min(wide, .84); tall = min(tall, .70);
         lo = vec2(.5 - wide * .5, sill); hi = vec2(.5 + wide * .5, sill + tall); float f1 = h1(fk + 40u), hm = wide / max(L.k, .05) / storey; if (!block || brick) rise = f1 < .52 ? 0. : f1 < .76 ? tall * .16 : f1 < .93 ? min(hm * .5, tall * .45) : 0.;
-        if (id.y > floors - 1.5 && floors > 2.5 && !block && h1(seed + 41u) < .22) { float s1 = .30 / storey; lo = vec2(.5 - .52 * L.k, .5 - .52 / storey); hi = vec2(.5 + .52 * L.k, .5 + .52 / storey); rise = -1.; cut = 6; }
+        if (id.y > floors - 1.5 && floors > 2.5 && !block && h1(seed + 41u) < .22) { lo = vec2(.5 - .52 * L.k, .5 - .52 / storey); hi = vec2(.5 + .52 * L.k, .5 + .52 / storey); rise = -1.; cut = 6; }
     } else if (tower) { sill = mix(.04, .34, a1 * a1); tall = mix(.93, .97, a2) - sill; wide = mix(.74, .96, h1(seed + 31u)); lo = vec2(.5 - wide * .5, sill); hi = vec2(.5 + wide * .5, sill + tall); }
     if (shop) { lo = vec2(.08, .05); hi = vec2(.92, .80); deep = .32; }
     if (loggia) { lo = vec2(.05, .03); hi = vec2(.95, .90); deep = 1.15; } if (shop || loggia || attic) rise = 0.;

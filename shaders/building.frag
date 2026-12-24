@@ -16,7 +16,7 @@ layout(constant_id=0) const uint WHO = 10u;   // 0 i 1: miarki z prop.vert. Tylk
 float level() { return vKind >= 12u && vKind < 15u ? vUv.y : vKind == 3u ? vShape.x : vKind >= 5u ? 2. : vUv.y; }   // metry nad ulicą
 void light(vec3 n, vec3 v, Surface s, float ao, float gloss) {
     if (U.sky1.x > .1 && n.z > .1) { float k = snowOn(n, grit(vUv * 1.7) * .3 - .15) * (1. - s.glass * .6); s.albedo = mix(s.albedo, SNOW, k); s.glass *= 1. - k; gloss *= 1. - k; }
-    vec3 up = vec3(0, 0, 1), r = reflect(-v, normalize(n + vec3(s.tilt.x, s.tilt.x, s.tilt.y))); float ns = dot(n, U.sun), shadow = ns > 0. ? sunShadow(vPos + n * .25) * s.lit : 0., F = mix(.05, .22, step(38., vShape.x) * step(float(vKind), .5) * s.glass) + .95 * pow(1. - max(dot(n, v), 0.), 5.);
+    vec3 r = reflect(-v, normalize(n + vec3(s.tilt.x, s.tilt.x, s.tilt.y))); float ns = dot(n, U.sun), shadow = ns > 0. ? sunShadow(vPos + n * .25) * s.lit : 0., F = mix(.05, .22, step(38., vShape.x) * step(float(vKind), .5) * s.glass) + .95 * pow(1. - max(dot(n, v), 0.), 5.);
     // W szybie: niebo jaśniejsze ku horyzontowi i Słońcu, a nisko ciemna pierzeja z naprzeciwka.
     float az = atan(r.y, r.x) * 7., line = (.10 + .30 * h1(uint(int(floor(az)) + 40) + vSeed)) * (1. - smoothstep(10., 90., level())) * float(vKind == 0u || vKind == 3u || vKind == 7u || vKind == 8u || vKind >= 12u), opp = smoothstep(line + .02, line - .02, r.z), toSun = max(dot(r, U.sun), 0.);
     vec3 street = vec3(.17, .165, .155) * (vSky + vSun * max(U.sun.z, 0.) * .7), heaven = vSky * mix(vec3(1.45, 1.25, 1.08), vec3(.60, .78, 1.02), clamp(r.z * 1.4, 0., 1.)) + vSun * .035 * pow(toSun, 6.);
@@ -41,7 +41,7 @@ void main() {
         else if (k == 12u) { s.albedo = mix(vec3(.17, .175, .17), joinery(h1(vSeed + 8u)), step(.45, r)) * (.65 + .6 * grit(vUv * vec2(9., 2.3) + r * 50.)); s.albedo = mix(s.albedo, vec3(.17, .075, .035), .7 * smoothstep(.62, .80, grit(vUv * vec2(13., 3.1) + r * 80.))); gloss = .25; }
         else if (k == 15u) { float slat = step(.45, fract(vUv.y / .045)), fan = smoothstep(.0, .02, .20 - length(vUv - vec2(-.12, .28))); s.albedo = vec3(.52, .51, .47) * mix(1., .55, slat * fan * (1. - smoothstep(.01, .04, w))) * (.7 + .4 * grit(vUv * 5. + r * 30.)); }
         else { vec3 c[6] = vec3[](vec3(.50, .49, .46), vec3(.30, .16, .10), vec3(.12, .20, .28), vec3(.42, .36, .22), vec3(.16, .24, .14), vec3(.36, .37, .38)); s.albedo = c[int(r * 5.99)] * (.7 + .5 * grit(vIn.xz * 3.1 + r * 40.)); }
-        if (k >= 16u) { vec3 I = vIn; float near = 1. - smoothstep(.004, .03, w); vec4 poster = vec4(h1(vSeed + 31u), h1(vSeed + 32u), h1(vSeed + 33u), h1(vSeed + 34u));
+        if (k >= 16u) { vec3 I = vIn; float near = 1. - smoothstep(.004, .03, w);
             if (k == 16u) { Scan q = scan(S_BARK, vUv.yx, 1.1); s.albedo = q.col * 1.1; s.albedo = mix(s.albedo, vec3(.045, .070, .020) * (.6 + .9 * grit(I.xy * 37.)), smoothstep(.35, .75, grit(I.xy * 2.7 + r * 30.) * .7 + .45 * n.z)); n = normalize(n + vec3(q.n, 0.) * .7); }   // kora, a z wierzchu mech
             else if (k == 17u) { float ln = step(.45, fract(vUv.y * 13.)) * step(.08, vUv.x) * step(vUv.x, .92) * step(.12, vUv.y); s.albedo = mix(vec3(.50, .48, .43), joinery(r) * 1.3, step(.7, r)) * (1. - .35 * ln * near) * (.7 + .4 * grit(I.xy * 19.)); }
             else if (k == 18u) { s.glass = .8; s.albedo = r < .5 ? vec3(.02, .05, .025) : vec3(.05, .055, .055); }

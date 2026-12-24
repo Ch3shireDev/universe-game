@@ -29,10 +29,10 @@ vec4 rings(vec3 d, vec3 C, vec3 A, vec3 S, bool self, out float t) {
 // Wnętrze pierścienia: warstwa grubości ok. 20 m z brył lodu od decymetrów do kilku metrów. Kamera krąży razem z nimi, położenie względem brył niesie U.walk.
 const float SLAB = 14., CELL = 7.;   // cztery piętra kratek: bryła nigdy nie wystaje poza kratkę, więc nic jej nie ucina
 vec3 lump(vec3 q, float lod) { return vec3(textureLod(shapeT, q, lod).r, textureLod(shapeT, q.yzx, lod).r, textureLod(shapeT, q.zxy, lod).r) - .54; }
-vec4 boulders(vec3 d, vec3 S, float jitter) {
+vec4 boulders(vec3 d, vec3 S) {
     if (U.ring.w < .5 || abs(U.ring.z) > 900.) return vec4(0); vec3 A = U.axis[2], out2 = normalize(vec3(0, 0, 1) - A * A.z), al = cross(A, out2); vec3 w = vec3(dot(d, out2), dot(d, al), dot(d, A)), s = vec3(dot(S, out2), dot(S, al), dot(S, A)), o = vec3(U.walk.x, U.walk.y, U.ring.z);
     float t0 = 0., t1 = 620.; if (abs(w.z) < 1e-5) { if (abs(o.z) > SLAB) return vec4(0); } else { float a = (-SLAB - o.z) / w.z, b = (SLAB - o.z) / w.z; t0 = max(min(a, b), 0.); t1 = min(max(a, b), t1); } if (t1 <= t0) return vec4(0);
-    float dens = clamp(ringTau(ringAt(U.ring.x + U.ring.y, 0.).a), 0., 2.6), dust = .0011 * dens, fill = clamp(.16 + .34 * dens, 0., .85); if (dens < .01) return vec4(0); vec3 sum = vec3(0); float T = 1.;
+    float dens = clamp(ringTau(ringAt(U.ring.x + U.ring.y, 0.).a), 0., 2.6), dust = .0011 * dens, fill = clamp(.16 + .34 * dens, 0., .85); if (dens < .01) return vec4(0); vec3 sum = vec3(0);
     float shade = globeShade(vec3(0, 0, U.R + U.h), A, S, 1.), g = dot(d, S); vec3 sun = vec3(1.) * shade, p = o + w * (t0 + 1e-3); vec3 inv = 1. / (abs(w) + 1e-7), st = sign(w); ivec3 c = ivec3(floor(p / CELL)); vec3 next = (vec3(c) + .5 + .5 * st) * CELL; next = abs(next - o) * inv; float t = t0, hit = -1.; vec3 n = vec3(0), q2 = vec3(0); float tone = 1., pix = 2. * U.ty / float(U.res.y), soft = 0.;
     for (int i = 0; i < 190 && t < t1; i++) {
         ivec3 m = ivec3(c.x & 511, c.y & 511, c.z + 64); uint h = uint(m.x) * 0x9E3779B1u ^ uint(m.y) * 0x85EBCA77u ^ uint(m.z) * 0xC2B2AE3Du; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; float leave = min(next.x, min(next.y, next.z));

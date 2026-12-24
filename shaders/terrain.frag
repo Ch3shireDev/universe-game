@@ -30,13 +30,13 @@ vec3 fields(Spot s, float px, float green, out float border) {
 }
 
 // Kratka ściekowa przy krawężniku: najwyżej jedna na kratkę 9,5 m. xy: metry wzdłuż krawężnika i od niego, z: odległość od środka.
-vec3 gully(Spot s, int town, vec2 uv, float px) {
+vec3 gully(Spot s, int town, vec2 uv) {
     Spot c = toLevel(s, 20u); if (node(c.face, 110u, c.x, c.y) < -.15) return vec3(9); vec2 full = vec2(2. * U.city[town].extent), away = (vec2(.5) - vec2(c.fx, c.fy)) * (FACE_M / 1048576.);   // do środka kratki, wzdłuż osi ściany
     vec3 to = normalize(vTu) * away.x + normalize(vTv) * away.y; vec2 here = uv * full, q = here + vec2(dot(to, U.city[town].ax), dot(to, U.city[town].ay)), g = vec2(1, 0);
     for (int k = 0; k < 2; k++) { float f = cityPlan(town, q / full).x; if (abs(f) > 3.4) return vec3(9); g = vec2(cityPlan(town, (q + vec2(.5, 0)) / full).x - cityPlan(town, (q - vec2(.5, 0)) / full).x, cityPlan(town, (q + vec2(0, .5)) / full).x - cityPlan(town, (q - vec2(0, .5)) / full).x); if (length(g) < .4) return vec3(9); g = normalize(g); q -= g * (f - .27); }
     vec2 d = here - q; return vec3(dot(d, vec2(-g.y, g.x)), dot(d, g), length(d));
 }
-float green2(vec4 plan, float px) { return smoothstep(-.1, .1, plan.z); }
+float green2(vec4 plan) { return smoothstep(-.1, .1, plan.z); }
 void main() {
     Patch q = patches[vPatch];
     Spot s = Spot(q.face, q.level + 6u, q.x, q.y, vLocal.x, vLocal.y);
@@ -186,7 +186,7 @@ void main() {
             if (close4 > 0. && flat2 > 0.) { Spot q2 = toLevel(s, 24u); vec2 g = vec2(q2.fx, q2.fy) - .5, r2 = vec2(node(q2.face, 95u, q2.x, q2.y), node(q2.face, 96u, q2.x, q2.y)); float r3 = node(q2.face, 97u, q2.x, q2.y), m2 = max(abs(g.x), abs(g.y)), seam = smoothstep(.478 - px * .6, .492, m2);
                 lean2 = (r2 * .045 + sign(g) * smoothstep(.40, .49, abs(g)) * .38) * close4; slab *= 1. + .16 * r3 * close4; if (r3 > .72) slab *= vec3(1.16, 1.12, 1.04); float cr = abs(dot(g, normalize(r2 + .01)) + .06 * noise(toLevel(s, 26u)).x); if (r3 < -.62) seam = max(seam, smoothstep(.014 + px, .004, cr)); slab *= 1. - .62 * seam * close4; stoneTop = (.35 - 1.2 * seam + .4 * r2.x) * close4 * flat2; }
             // Skany: beton płyt (każda płyta ma własny wycinek), asfalt i ziemia. m9: metry w stałych osiach ściany sześcianu.
-            Spot q8 = toLevel(s, 17u); vec2 m9 = vec2(q8.fx, q8.fy) * (FACE_M / 131072.); float shot = 1. - smoothstep(.15, .6, px); Spot q7 = toLevel(s, 24u); Scan stone9 = scan(S_CONCRETE, m9 + vec2(node(q7.face, 120u, q7.x, q7.y), node(q7.face, 121u, q7.x, q7.y)) * 5. * close4, 1.7), tar9 = scan(S_ASPHALT, m9, 3.2), mud9 = scan(S_MUD, m9, 2.3); vec3 tarN = vec3(0);
+            Spot q8 = toLevel(s, 17u); vec2 m9 = vec2(q8.fx, q8.fy) * (FACE_M / 131072.); float shot = 1. - smoothstep(.15, .6, px); Spot q7 = toLevel(s, 24u); Scan stone9 = scan(S_CONCRETE, m9 + vec2(node(q7.face, 120u, q7.x, q7.y), node(q7.face, 121u, q7.x, q7.y)) * 5. * close4, 1.7), tar9 = scan(S_ASPHALT, m9, 3.2), mud9 = scan(S_MUD, m9, 2.3);
             slab *= mix(vec3(1), stone9.rel, .9 * shot); lean2 -= stone9.n * .9 * shot * flat2; vec2 roadN = tar9.n * .8 * (1. - smoothstep(.008, .05, px)) * road;
             pave *= slab; rugged = mix(.055, .045, road);
             
@@ -229,7 +229,7 @@ void main() {
             }
         }
         if (urban && px < .08 && plan.x > -.05 && plan.x < .75 && paved < .5) {
-            vec3 q = gully(s, i, uv, px); vec2 d = abs(q.xy) - vec2(.30, .19); float e = px * .6 + .003, body = smoothstep(e, -e, max(d.x, d.y)), frame = body * smoothstep(-.035 - e, -.035 + e, max(d.x, d.y)), sharp2 = 1. - smoothstep(.008, .030, px); float bar = smoothstep(.22, .30, abs(fract(q.x / .050) - .5)) , mid2 = smoothstep(.016, .010, abs(q.y));
+            vec3 q = gully(s, i, uv); vec2 d = abs(q.xy) - vec2(.30, .19); float e = px * .6 + .003, body = smoothstep(e, -e, max(d.x, d.y)), frame = body * smoothstep(-.035 - e, -.035 + e, max(d.x, d.y)), sharp2 = 1. - smoothstep(.008, .030, px); float bar = smoothstep(.22, .30, abs(fract(q.x / .050) - .5)) , mid2 = smoothstep(.016, .010, abs(q.y));
             vec3 grid = mix(vec3(.075, .060, .050) * .55, mix(vec3(.004), vec3(.085, .066, .052), max(bar, mid2)), sharp2); albedo = mix(albedo, mix(grid, vec3(.10, .078, .060), frame), body); iron = max(iron, body); albedo = mix(albedo, MUD * .8, .55 * U.grime * smoothstep(.55, .0, max(d.x, d.y)) * (1. - body));
         }
         // Błoto i kałuże: woda stoi tam, gdzie grunt jest niżej, więc jej brzeg wynika z nierówności, a nie z narysowanej plamy.
@@ -239,13 +239,13 @@ void main() {
             float level = 1. - smoothstep(.05, .16, steep), desert = bare * (1. - smoothstep(38., 52., lat)), rain = U.wet * (1. - desert) * (1. - snow); if (!urban) soil = clamp(max(max(crop, veg * .8), max(forest, scree)), 0., 1.) * (1. - .75 * town);
             float a = noise(toLevel(s, 20u)).x, b = noise(toLevel(s, 21u)).x, c = noise(toLevel(s, 22u)).x, d = noise(toLevel(s, 23u)).x * (1. - smoothstep(.3, .7, px)), f = noise(toLevel(s, 25u)).x * (1. - smoothstep(.08, .2, px)), k = noise(toLevel(s, 27u)).x * (1. - smoothstep(.02, .05, px));
             float bed = a * .15 + b * .24 + c * .32 + d * .20 + f * .035 + k * .012 + stoneTop * .05 - kerb * .16 - foot * .04;   // względna wysokość gruntu
-            float drain = urban && px < .12 && plan.x > -2.5 && plan.x < 4. ? gully(s, i, uv, px).z : 9.;   // przy kratce woda spływa
+            float drain = urban && px < .12 && plan.x > -2.5 && plan.x < 4. ? gully(s, i, uv).z : 9.;   // przy kratce woda spływa
             float line = mix(-.62, -.25, rain) + .03 * paved - (urban ? .24 : .20) * soil * (1. - .7 * crop), depth = (line - bed) * level - .28 * smoothstep(3.6, .5, drain) * float(paved < .5), pool = (1. - .9 * iron) * smoothstep(0., .012 + px * .25, depth) * step(.001, rain) * close3, damp = max(pool, (.18 + .82 * smoothstep(-.34, .0, depth) - .25 * stoneTop) * rain * 1.5 * close3); damp = min(damp, 1.);
             // Osad: brązowa obwódka po wyschniętej wodzie, ziemia naniesiona z trawników, brud pod ścianami i w fugach.
             float rim = smoothstep(-.17, -.02, depth) * (1. - pool) * level, silt2 = (1. - .92 * snow) * clamp(U.grime * (.55 * rim * (.6 + .8 * d + .6 * f) * (1. - iron) + .60 * foot * (.7 + c) + .50 * kerb + .60 * smoothstep(-.10, .75, c * .5 + d * .5 + a * .4 + f * .2) + .10 - stoneTop * .55 * close3), 0., .85) * close3 * (1. - .9 * iron) * (urban && paved < .5 ? mix(1., .42, smoothstep(.5, 1.6, plan.x)) : 1.);   // koła samochodów zmywają jezdnię, brud zostaje przy krawężniku
             albedo = mix(albedo, MUD * (1.15 + grain * 2. + .25 * f), silt2 * (1. - .6 * veg * float(!urban)) * (1. - .92 * forest));
             if (soil > .3) albedo = mix(albedo, MUD * (1. + .35 * d + .30 * f + grain), clamp(rim * 1.3 + pool, 0., 1.) * soil * min(U.grime + U.wet, 1.) * (1. - .6 * forest) * (1. - snow));
-            if (urban && px < .03) { Spot g = toLevel(s, 25u); vec2 at = vec2(node(g.face, 90u, g.x, g.y), node(g.face, 91u, g.x, g.y)) * .33 + .5; float sz = .035 + .035 * node(g.face, 92u, g.x, g.y); albedo *= 1. - .55 * U.grime * step(.35, node(g.face, 93u, g.x, g.y)) * smoothstep(sz + .02, sz, length(vec2(g.fx, g.fy) - at)) * (1. - smoothstep(.012, .03, px)) * (1. - green2(plan, px)); }   // gumy do żucia i kapsle
+            if (urban && px < .03) { Spot g = toLevel(s, 25u); vec2 at = vec2(node(g.face, 90u, g.x, g.y), node(g.face, 91u, g.x, g.y)) * .33 + .5; float sz = .035 + .035 * node(g.face, 92u, g.x, g.y); albedo *= 1. - .55 * U.grime * step(.35, node(g.face, 93u, g.x, g.y)) * smoothstep(sz + .02, sz, length(vec2(g.fx, g.fy) - at)) * (1. - smoothstep(.012, .03, px)) * (1. - green2(plan)); }   // gumy do żucia i kapsle
             albedo = mix(albedo, albedo * albedo * 1.4 + albedo * .34, damp * (1. - .5 * veg * float(!urban)));   // mokre jest ciemniejsze i bardziej nasycone
             albedo = mix(albedo, mix(albedo * .75, MUD * .75, smoothstep(.0, .16, depth) * mix(.45, .95, soil)), pool);
             mirror = max(pool, damp * mix(.27, .40, paved) * (1. - soil)); shine = damp; n = normalize(mix(n, up, pool));

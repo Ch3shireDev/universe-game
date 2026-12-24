@@ -21,9 +21,8 @@ float dustStorms(vec3 p, float size, out float x) {
     }
     dustIn = x; return t;
 }
-float dustSeason(vec3 p) { return U.dust.x; }
 // Pył nad punktem na wysokości h nad kulą odniesienia.
-float dustAbove(vec3 p, float h, float size) { float x; return dustSeason(p) * exp(-max(h - 5000., 0.) / 11e3) + dustStorms(p, size, x) * exp(-max(h - 9000., 0.) / 10e3); }
+float dustAbove(vec3 p, float h, float size) { float x; return U.dust.x * exp(-max(h - 5000., 0.) / 11e3) + dustStorms(p, size, x) * exp(-max(h - 9000., 0.) / 10e3); }
 // Światło otoczenia na gruncie względem pogodnego dnia: niebo gaśnie, ale to, co pył zabrał Słońcu, wraca częściowo z całego nieba.
 vec3 dustAmbient(vec3 p) {
     vec3 v = p + vec3(0, 0, U.R + U.h); float r = length(v), h = max(r - U.R, 0.), mu = dot(v, U.sun) / r, t = dustAbove(p, h, max(length(p) * .01, 100.)); vec3 sky = skylight(h, mu), k = dustDown(t);

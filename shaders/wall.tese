@@ -14,7 +14,7 @@ void main() {
     vec3 b = gl_TessCoord; vec3 p = iPos[0] * b.x + iPos[1] * b.y + iPos[2] * b.z, q = iWhere[0] * b.x + iWhere[1] * b.y + iWhere[2] * b.z; vFlat = p; float d = length(p), up = smoothstep(.1, 3.5, q.z);
     vUv = iUv[0] * b.x + iUv[1] * b.y + iUv[2] * b.z; vIn = iIn[0] * b.x + iIn[1] * b.y + iIn[2] * b.z; vKind = iKind[0]; vSeed = iSeed[0]; vShape = iShape[0]; vSun = iSun[0]; vSky = iSky[0]; vBits = iBits[0];
     if (d < 220. && q.z > .1) {
-        float far = 1. - smoothstep(130., 220., d), old = vKind >= 12u ? 1. : .85, roof = vKind == 2u ? 1. : 0.;
+        float far = 1. - smoothstep(130., 220., d), old = vKind >= 12u ? 1. : .85;
         vec3 m = wave(q / vec3(5.7, 5.7, 4.9)) * vec3(.020, .020, .024) + wave(q / 1.55 + 31.) * vec3(.009, .009, .010); if (d < 60.) m += wave(q / .52 + 77.) * vec3(.007, .007, .007) * (1. - smoothstep(30., 60., d));
         m *= far * old * up; m.xy = iAxis[0] * m.x + vec2(-iAxis[0].y, iAxis[0].x) * m.y; p += m;
     }

@@ -53,14 +53,12 @@ inline void addClouds(Uniforms& u, const Sky& sky, const Flight& f) {
 inline Uniforms makeView(const Planet& planet, const AirTables* air, const Sky& sky, const Flight& f, int W, int H, int look = 3, double stretch = 1) {
     Uniforms u{}; u.look = look; u.bend = LOOKS[look].bend;
     const Frame fr(f.pos);
-    const double h = planet.altitude(f.pos), R = planet.level(f.pos), deg = 180 / std::numbers::pi;
+    const double h = planet.altitude(f.pos), R = planet.level(f.pos);
     dvec3 fwd = f.forward(), right = f.right(), up = cross(right, fwd);
     u.right = f3(fr.local(right)); u.up = f3(fr.local(up)); u.fwd = f3(fr.local(fwd));
     u.ty = float(TAN_HALF_FOV * LOOKS[look].wide * stretch); u.tx = u.ty * float(W) / float(H);
     u.R = float(R); u.res[0] = W; u.res[1] = H; u.h = float(h); u.cc = float(h * (h + 2 * R)); u.groundH = float(planet.ground(f.pos));
     u.axis[0] = f3(fr.local({1, 0, 0})); u.axis[1] = f3(fr.local({0, 1, 0})); u.axis[2] = f3(fr.local({0, 0, 1}));
-    const double lat = std::asin(std::clamp(fr.up.z, -1., 1.)), lon = std::atan2(fr.up.y, fr.up.x);
-    u.sinLat = float(std::sin(lat)); u.cosLat = float(std::cos(lat)); u.lat = float(lat * deg); u.lon = float(lon * deg);
     {   // Miejsce kamery na ścianie sześcianu i przelicznik metrów na kratki poziomu 24, dla cieni blisko kamery.
         glsl::Spot s = Terrain::spot(fr.up); const double n = 1 << 24, d = 1e-5;
         double fx = (s.x + double(s.fx)) / (1u << 30) * n, fy = (s.y + double(s.fy)) / (1u << 30) * n;

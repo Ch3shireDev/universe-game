@@ -27,7 +27,6 @@ struct Planet {
     double gravity = 9.80665;        // na powierzchni, m/s2
     int id = 0;                      // 0 Ziemia, 1 Księżyc: numer świata w shaderach (U.world) i w Sky
     double datum = 0;                // o ile kula odniesienia leży niżej niż umowne zero wysokości
-    const char* of = "Ziemi";        // dopełniacz, do napisów
     double squash = 0;               // gazowy olbrzym: ile razy promień równikowy jest większy od biegunowego; 0: ciało z gruntem
     double floor = 0;                // jak głęboko pod poziom 1 bara wolno zejść, m (ujemne)
 
@@ -49,24 +48,24 @@ struct Planet {
 };
 inline Planet EARTH{"Ziemia", 6'371'008.8, nullptr, &EARTH_AIR}; // na razie kula, bez spłaszczenia (ok. 21 km)
 // Kula odniesienia leży 9,5 km pod umownym zerem (1737,4 km), głębiej niż najniższy krater: reszta gry zna tylko wysokości dodatnie.
-inline Planet MOON{"Księżyc", 1'737'400.0 - 9500, nullptr, nullptr, 1.625, 1, 9500, "Księżyca"};
+inline Planet MOON{"Księżyc", 1'737'400.0 - 9500, nullptr, nullptr, 1.625, 1, 9500};
 // Wysokości Marsa liczymy od 9 km pod umownym zerem: dno krateru Hellas leży na -8,2 km.
-inline Planet MARS{"Mars", 3'389'500.0 - 9000, nullptr, &MARS_AIR, 3.721, 2, 9000, "Marsa"};
+inline Planet MARS{"Mars", 3'389'500.0 - 9000, nullptr, &MARS_AIR, 3.721, 2, 9000};
 // Zero to poziom 1 bara, tuż pod wierzchołkami chmur. Dno to środek planety.
-inline Planet JUPITER{"Jowisz", 71'492'000.0, nullptr, &JUPITER_AIR, 24.79, 3, 0, "Jowisza", 71492. / 66854, -71492e3};
+inline Planet JUPITER{"Jowisz", 71'492'000.0, nullptr, &JUPITER_AIR, 24.79, 3, 0, 71492. / 66854, -71492e3};
 // Księżyce Jowisza. Zero to równiny; dna kalder na Io i kraterów na Europie leżą niżej. Wysokości są odtworzone (tools/fetch_galilean.py).
-inline Planet IO{"Io", 1'821'600.0 - 4000, nullptr, nullptr, 1.796, 4, 4000, "Io"};
-inline Planet EUROPA{"Europa", 1'560'800.0 - 2000, nullptr, nullptr, 1.314, 5, 2000, "Europy"};
-inline Planet GANYMEDE{"Ganimedes", 2'634'100.0 - 3000, nullptr, nullptr, 1.428, 6, 3000, "Ganimedesa"};
-inline Planet CALLISTO{"Kallisto", 2'410'300.0 - 3000, nullptr, nullptr, 1.235, 7, 3000, "Kallisto"};
+inline Planet IO{"Io", 1'821'600.0 - 4000, nullptr, nullptr, 1.796, 4, 4000};
+inline Planet EUROPA{"Europa", 1'560'800.0 - 2000, nullptr, nullptr, 1.314, 5, 2000};
+inline Planet GANYMEDE{"Ganimedes", 2'634'100.0 - 3000, nullptr, nullptr, 1.428, 6, 3000};
+inline Planet CALLISTO{"Kallisto", 2'410'300.0 - 3000, nullptr, nullptr, 1.235, 7, 3000};
 // Słońce. Zero to fotosfera, czyli miejsce, z którego dociera do nas światło.
-inline Planet SUN{"Słońce", SUN_R, nullptr, &SUN_AIR, 274.0, 8, 0, "Słońca", 1.0, -SUN_R};
+inline Planet SUN{"Słońce", SUN_R, nullptr, &SUN_AIR, 274.0, 8, 0, 1.0, -SUN_R};
 // Saturn: zero to 1 bar, promień równikowy. Japet: kula odniesienia leży niżej niż dna największych kraterów.
-inline Planet SATURN{"Saturn", SATURN_R, nullptr, &SATURN_AIR, 10.44, 9, 0, "Saturna", 60268. / 54364, -SATURN_R};
-inline Planet IAPETUS{"Japet", 734'500.0 - 12000, nullptr, nullptr, .223, 10, 12000, "Japeta"};
+inline Planet SATURN{"Saturn", SATURN_R, nullptr, &SATURN_AIR, 10.44, 9, 0, 60268. / 54364, -SATURN_R};
+inline Planet IAPETUS{"Japet", 734'500.0 - 12000, nullptr, nullptr, .223, 10, 12000};
 // Pluton i Charon, z prawdziwych pomiarów sondy New Horizons. Oba są zwrócone do siebie zawsze tą samą stroną.
-inline Planet PLUTO{"Pluton", 1'188'300.0 - 6000, nullptr, nullptr, .620, 11, 6000, "Plutona"};
-inline Planet CHARON{"Charon", 606'000.0 - 15000, nullptr, nullptr, .288, 12, 15000, "Charona"};
+inline Planet PLUTO{"Pluton", 1'188'300.0 - 6000, nullptr, nullptr, .620, 11, 6000};
+inline Planet CHARON{"Charon", 606'000.0 - 15000, nullptr, nullptr, .288, 12, 15000};
 inline const Planet& hostOf(const Planet& p) { return p.id == 10 ? SATURN : p.id == 11 ? CHARON : p.id == 12 ? PLUTO : JUPITER; }  // olbrzym, wokół którego krąży księżyc
 inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN, &SATURN, &IAPETUS, &PLUTO, &CHARON}; inline constexpr int WORLD_COUNT = 13;  // kolejność jak w U.world
 static_assert(std::size(WORLDS) == WORLD_COUNT);

@@ -1,5 +1,5 @@
 #pragma once
-// Pomiar płynności, automatyczny dobór rozdzielczości, dziennik FPS i zapamiętane ustawienia.
+// Pomiar płynności, automatyczny dobór rozdzielczości, dziennik FPS.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -8,13 +8,9 @@
 #include <fstream>
 #include <string>
 #include <vector>
-struct Settings{std::string path;int raster=0;float scale[2]={.75f,1.f};int fps=0,music=1;float volume=.7f;
-  void load(const std::string&p){path=p;std::ifstream f(p);std::string k;float v;while(f>>k>>v){if(k=="raster")raster=v>.5f;else if(k=="scale_rt")scale[0]=std::clamp(v,.5f,1.f);else if(k=="scale_raster")scale[1]=std::clamp(v,.5f,1.f);else if(k=="show_fps")fps=v>.5f;else if(k=="music")music=v>.5f;else if(k=="volume")volume=std::clamp(v,.1f,1.f);}}
-  void save()const{std::ofstream f(path);f<<"raster "<<raster<<"\nscale_rt "<<scale[0]<<"\nscale_raster "<<scale[1]<<"\nshow_fps "<<fps<<"\nmusic "<<music<<"\nvolume "<<volume<<"\n";}};
 // Skala renderowania tak dobrana, by GPU mieściło się w budżecie klatki.
 struct AutoRes{float target=60,budgetK=.80f,sum=0,wall=0;int n=0,skip=0,level=0,calm=0;bool on=true;
   float budget()const{return 1000/target*budgetK;}
-  void restart(){sum=wall=0;n=0;skip=8;}
   // zwraca true po zmianie skali; level 1 = tańszy path tracing przy najniższej skali
   bool add(float gpu,float frameMs,float&scale){if(!on)return false;if(skip>0){skip--;return false;}sum+=gpu;wall+=frameMs;
     bool panic=n>=2&&sum/(n+1)>1000/target*1.15f;if(++n<20&&!panic)return false;float g=sum/n,w=wall/n;sum=wall=0;n=0;

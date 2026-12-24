@@ -16,7 +16,7 @@ void main() {
     ivec2 g = ivec2(gl_GlobalInvocationID.xy), size = (U.res + 1) / 2; if (any(greaterThanEqual(g, size))) return; int now = int(U.frame & 1u), old = 1 - now; vec3 P = placeAt(g); float dist = length(P);
     if (STEP == 0u) {
         if (dist > RT_FAR) { imageStore(giI[now], g, vec4(1, 1, 1, 2047.)); return; }
-        vec3 n = facing(g, P), up = normalize(P + vec3(0, 0, U.R + U.h)); float mu = U.sun.z, h = max(U.h, 0.); Sky s; s.sky = skylight(h, mu) + NIGHT; s.sun = sunlight(h, mu) * smoothstep(-.02, .05, mu + .02);
+        vec3 n = facing(g, P); float mu = U.sun.z, h = max(U.h, 0.); Sky s; s.sky = skylight(h, mu) + NIGHT; s.sun = sunlight(h, mu) * smoothstep(-.02, .05, mu + .02);
         uint key = hash(uint(g.x) + uint(g.y) * 8192u); vec2 r = fract(vec2(key & 0xFFFFu, key >> 16) / 65536. + float(U.frame & 1023u) * vec2(.7548776662, .5698402910)); float a = 6.2831853 * r.x, q = sqrt(r.y); vec3 t = normalize(cross(n, abs(n.z) > .9 ? vec3(1, 0, 0) : vec3(0, 0, 1))), b = cross(n, t), d = normalize(t * (cos(a) * q) + b * (sin(a) * q) + n * sqrt(1. - r.y) + n * .01);
         float hit; vec3 L = look(s, P + n * (.015 + .11 * float(texelFetch(tex[T_DIST], clamp(g * 2, ivec2(0), U.res - 1), 0).y > .5 && abs(n.z) < .95) + dist * .0025), d, 260., key + U.frame, hit); vec3 whole = s.sky * (.55 + .45 * n.z) + 1e-7, c = min(L * PI / whole, vec3(9.));
         // Historia: to samo miejsce w poprzedniej klatce, o ile zgadza się odległość.

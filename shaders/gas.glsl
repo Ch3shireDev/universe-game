@@ -13,7 +13,7 @@ float joveWind(float la) {
 float saturnWind(float la) { float e = la / 13.; return 390. * exp(-e * e * e * e * .5) * step(abs(la), 40.) + 60. * cos(radians(la * 24.)) * smoothstep(12., 35., abs(la)) + 95. * exp(-pow((la - 77.) / 2.5, 2.)); }   // prąd równikowy 1400 km/h i prąd sześciokąta
 vec3 joveMap(vec2 ll, float lod) { if (ringed) return textureLod(bodies[8], vec2(ll.x / 360. + .5, .5 - ll.y / 180.), lod).rgb; return textureLod(bodies[3], vec2(ll.x / 360. + .5, .5 - ll.y / 180.), lod).rgb; }
 // Cyklony wokół bieguna: na północy osiem wokół jednego, na południu pięć (Juno). Zwraca jasność wzoru -1..1. a: długość, r: odległość od bieguna w stopniach.
-float joveCyclones(float lon, float colat, bool north, float px) {
+float joveCyclones(float lon, float colat, bool north) {
     vec2 p = colat * vec2(cos(lon), sin(lon)); int n = north ? 8 : 5; float s = 0.;
     for (int i = 0; i <= n; i++) { float a = float(i) * 6.2832 / float(n) + (north ? .2 : .9); vec2 c = i == n ? vec2(.4, .2) : (north ? 7.2 : 6.6) * vec2(cos(a), sin(a)), d = p - c; float r = length(d) / (north ? 2.35 : 3.1); if (r > 1.6) continue;
         float arm = sin(3. * atan(d.y, d.x) * 1. + (north ? 1. : -1.) * 7.5 * log(r + .10) + float(i) * 1.7), fine = sin(7. * atan(d.y, d.x) + (north ? 1. : -1.) * 13. * log(r + .06) + float(i)); s += (arm * .65 + fine * .35) * smoothstep(1.55, .55, r) - .9 * smoothstep(.16, .04, r); }
@@ -52,7 +52,7 @@ vec3 joveColor(vec3 d, float px, vec2 toSun, out float relief) {
         float jet = exp(-pow((R2 - edge) / .55, 2.)) - .6 * exp(-pow((R2 - edge - 1.3) / .6, 2.)), rings2 = .10 * sin(R2 * 3.1 + sw.x) + .07 * sin(R2 * 6.7 + 2.), in3 = smoothstep(edge + 1.5, edge, R2), eye = smoothstep(1.7, 1.2, co2), wall = exp(-pow((co2 - 1.9) / .35, 2.)); vec3 in2 = la > 0. ? vec3(.40, .36, .20) : vec3(.36, .33, .22); vec3 p2 = mix(c, in2, smoothstep(edge + .3, edge - .3, R2) * .65) * (1. + rings2 * in3 * .7 - .36 * jet) * (1. - .62 * eye) + vec3(.16, .14, .09) * wall; c = mix(c, p2, w); grain = mix(grain, sw.z, w); pole = 0.; }
     if (ringed) { pole = 0.; grain *= .55; }   // chmury Saturna leżą głębiej pod mgłą, więc rysunek jest łagodniejszy
     if (pole > 0.) {   // mapa z równika nie widziała biegunów; kształt według zdjęć z Juno
-        vec2 polar = (90. - abs(la)) * vec2(cos(radians(lo)), sin(radians(lo))); vec3 sw = near > 0. ? swirl(polar + 40., px, 1.) * near : vec3(0); vec2 p2 = polar + sw.xy * .9; float cy = joveCyclones(atan(p2.y, p2.x), length(p2), la > 0., px) * (1. - smoothstep(6e5, 2.4e6, px));
+        vec2 polar = (90. - abs(la)) * vec2(cos(radians(lo)), sin(radians(lo))); vec3 sw = near > 0. ? swirl(polar + 40., px, 1.) * near : vec3(0); vec2 p2 = polar + sw.xy * .9; float cy = joveCyclones(atan(p2.y, p2.x), length(p2), la > 0.) * (1. - smoothstep(6e5, 2.4e6, px));
         vec3 base = mix(vec3(.060, .095, .130), vec3(.30, .275, .235), clamp(.36 + .40 * cy + sw.z * .9, 0., 1.)); c = mix(c, base * (1. + .25 * cy), pole); grain = mix(grain, sw.z, pole); }
     return max(c * (1. + grain * .95), 0.);
 }
