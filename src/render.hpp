@@ -28,7 +28,7 @@ struct Uniforms {
     F3 axis[3]; float groundH, camInv[4]; uint32_t camFace, camX, camY; float camFx, camFy;
     F3 drift, drift2; float day, season; F3 prevPos, prevRight, prevUp, prevFwd; int prevRes[2], outRes[2]; uint32_t frame; int reset, clouds; float wind; int trees; float storms[28][4], storms2[28][4]; F3 lightX, lightY; float lightOff[2], lightSpan, farOff[2], farSpan; int cities; struct CityFrame { F3 pos, ax, ay, az; float extent; } city[4];
     F3 sun; float Rt; F3 starE; float exposure; F3 starN; float top; F3 starU; int air;
-    F3 rayleigh; float hazeScatter; F3 ozone; float hazeExt; F3 sunSeen; float mist; float jitter[2], prevJitter[2]; int taa, look; float bend, focus, prevTan[2]; F3 rushDir; float streak, heat, burst; F3 oldTown; float oldOn; F3 oldAxis; float wet, grime, rt; int cars; int world, plots, plotFrom; F3 other[7]; float otherR[7]; F3 otherAx[21]; int otherId[7]; int plot[8][4]; float plotInfo[8][2]; float camp[3][4]; float sky1[4], sky2[4]; F3 fall; float late, fallSign; float visor[4], gas[4], visorRun, sunSize, spotTurn, chill, crush, ember; F3 core; float sense, bolt[3][4], swirl[4]; float dust[4], dustAt[8][4], dustIs[8][4], dustGo[8][4]; // camp: lądownik, stacja i łazik najbliższej misji: stąd biorą się ślady stóp i kół
+    F3 rayleigh; float hazeScatter; F3 ozone; float hazeExt; F3 sunSeen; float mist; float jitter[2], prevJitter[2]; int taa, look; float bend, focus, prevTan[2]; F3 rushDir; float streak, heat, burst; F3 oldTown; float oldOn; F3 oldAxis; float wet, grime, rt; int cars; int world, plots, plotFrom; F3 other[8]; float otherR[8]; F3 otherAx[24]; int otherId[8]; int plot[8][4]; float plotInfo[8][2]; float camp[3][4]; float sky1[4], sky2[4]; F3 fall; float late, fallSign; float visor[4], gas[4], visorRun, sunSize, spotTurn, chill, crush, ember; F3 core; float sense, bolt[3][4], swirl[4]; float dust[4], dustAt[8][4], dustIs[8][4], dustGo[8][4]; // camp: lądownik, stacja i łazik najbliższej misji: stąd biorą się ślady stóp i kół
     Box box[8]; Quad quad[24];
 };
 static_assert(sizeof(Uniforms::Box) == 80 && sizeof(Uniforms::Quad) == 32);
@@ -319,15 +319,16 @@ struct Renderer {
     // Mierzy najjaśniejsze kilka procent kadru: dopóki widać cokolwiek jasnego, oko zostaje przymknięte. dt < 0: od razu.
     float wetness = 1; // ile wody zostawiła pogoda: mnoży ustawienie gracza (klawisz O)
     float gloom = 1; // w burzy pyłowej aparat nie wyrównuje jasności do końca, bo inaczej półmrok wyglądałby jak pogodny dzień
+    float dimmest = .03f;
     void adapt(double dt) {
         Eye& e = *static_cast<Eye*>(eye.p); below = e.below; dustNow = (world == 2 || world == 3) && cloudsNow ? e.dust : -1; if (world == 0 && e.total) { std::copy(e.local, e.local + 4, climate); coverNow = e.local[4]; }
         const float aim = std::clamp(below > 0 ? below : 1e5f, .5f, 1e6f); focus = dt < 0 ? aim : focus * std::pow(aim / focus, float(1 - std::exp(-dt / .25))); // ostrość na środek kadru
         if (e.total) {
             const bool body = look == 1; // tania automatyka patrzy na przeciętną jasność, więc niebo wychodzi białe, a poprawki są szybkie
-            uint32_t need = uint32_t(e.total * (world == 3 ? .998 : body ? .93 : .99)), sum = 0; int i = 0; // Jowisz to jasna tarcza w czarnym kadrze: mierzymy ją, a nie tło
+            uint32_t need = uint32_t(e.total * (world == 3 || world == 8 ? .998 : body ? .93 : .99)), sum = 0; int i = 0; // Jowisz to jasna tarcza w czarnym kadrze: mierzymy ją, a nie tło
             while (i < 63 && sum + e.bins[i] < need) sum += e.bins[i++];
             float in = e.bins[i] ? float(need - sum) / float(e.bins[i]) : 0, bright = std::exp2((float(i) + in) / 2 - 24);
-            float want = std::clamp(7 * std::pow(.125f / bright, .8f) * gloom, world == 3 ? .03f : 3.f, 130.f), tau = body ? (want < exposure ? .45f : .9f) : want < exposure ? .35f : 1.8f; // mruży szybko, przyzwyczaja się do ciemności wolniej
+            float want = std::clamp(7 * std::pow(.125f / bright, .8f) * gloom, world == 3 ? .03f : world == 8 ? dimmest : 3.f, 130.f), tau = body ? (want < exposure ? .45f : .9f) : want < exposure ? .35f : 1.8f; // mruży szybko, przyzwyczaja się do ciemności wolniej
             if (dt < 0) exposure = want; else if (std::abs(std::log2(want / exposure)) > .05f) { // drobnych wahań nie goni, a szybkość ma granicę: skok o 13% w jednej klatce wyglądał jak błysk
                 const float most = float(1.6 * dt), step = std::clamp(std::log2(want / exposure) * float(1 - std::exp(-dt / tau)), -most, most); exposure *= std::exp2(step); }
         }
@@ -411,7 +412,8 @@ struct Renderer {
         if (const int a = u.world == 2 && marsTables ? 2 : 0; a != airWorld) { airWorld = a; vkDeviceWaitIdle(g.d); for (int i = 0; i < 4; i++) tex[i] = airs[a][i]; resize(W, H); } // inne powietrze: inne tablice; zdarza się raz na podróż, w pustce
         rw = std::max(64, int(W * scale / 2 + .5f) * 2); rh = std::max(64, int(H * scale / 2 + .5f) * 2); // bufory są pełne, zmienia się tylko używany fragment
         u.res[0] = rw; u.res[1] = rh; u.outRes[0] = W; u.outRes[1] = H; u.prevRes[0] = prevW ? prevW : rw; u.prevRes[1] = prevH ? prevH : rh; prevW = rw; prevH = rh;
-        u.frame = ++frameNo; world = u.world; cloudsNow = (cloudsOn && (world == 0 || world == 2 || (world == 3 && u.h < 7e5))) || (world == 3 && u.h < -120e3); if (world == 2 && dustNow >= 0) u.dust[1] = dustNow; gloom = world == 2 && cloudsNow ? std::exp(-.17f * u.dust[1]) : world == 3 ? std::max(.62f * std::exp(std::min(u.h + 45e3f, 0.f) / 34e3f), std::clamp((-u.h - 29e4f) / 14e4f, 0.f, 1.f) * (.80f + .55f * std::clamp((-u.h - 5e5f) / 6e5f, 0.f, 1.f)) * (1 - .72f * u.sense)) : world == 7 ? .30f : world > 3 ? .5f : 1; /* Kallisto jest najciemniejszy z czterech księżyców i ma tak wyglądać */ u.clouds = cloudsNow; u.reset = u.reset || fresh; fresh = false;
+        u.frame = ++frameNo; world = u.world; cloudsNow = (cloudsOn && (world == 0 || world == 2 || (world == 3 && u.h < 7e5))) || (world == 3 && u.h < -120e3) || world == 8; if (world == 2 && dustNow >= 0) u.dust[1] = dustNow; gloom = world == 2 && cloudsNow ? std::exp(-.17f * u.dust[1]) : world == 3 ? std::max(.62f * std::exp(std::min(u.h + 45e3f, 0.f) / 34e3f), std::clamp((-u.h - 29e4f) / 14e4f, 0.f, 1.f) * (.80f + .55f * std::clamp((-u.h - 5e5f) / 6e5f, 0.f, 1.f)) * (1 - .72f * u.sense)) : world == 8 ? (u.h > 0 ? .42f : .50f) : world == 7 ? .30f : world > 3 ? .5f : 1; /* Kallisto jest najciemniejszy z czterech księżyców i ma tak wyglądać */ u.clouds = cloudsNow; u.reset = u.reset || fresh; fresh = false;
+        if (world == 8) { const float x = std::clamp((u.h + 6.957e8f - 4e9f) / 1.9e10f, 0.f, 1.f); dimmest = .03f * std::pow(100.f, x * x * (3 - 2 * x)); } // z daleka Słońce jest znów tylko oślepiającą tarczą
         newWeather = cloudsOn && (world == 0 || world == 2) && std::abs(u.day - weatherDay) > 1. / 86400; if (newWeather) weatherDay = u.day; // co sekundę czasu gry: rzadziej cienie przeskakiwały
         pickCity(u); if (!housesOn) { for (auto& d : cityDraws) d.clear(); for (auto& d : propDraws) d.clear(); }
         housesNow = housesOn && u.h - u.groundH < 16000; treesNow = treesOn && world == 0 && u.h - u.groundH < 10000; u.trees = treesNow; // wyżej drzewa są mniejsze niż piksel

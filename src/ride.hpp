@@ -27,7 +27,7 @@ struct Ride {
     void step(Flight& f, const Planet& e, const FlightInput& in, double dt, double throttle, bool burn) {
         f.step(e, {.yaw = in.yaw, .pitch = in.pitch}, dt); hit = 0;
         const double alt = e.gas() ? e.column(f.pos) : std::max(e.altitude(f.pos), 0.), clear = std::min(e.clearance(f.pos), beyond); air = e.air ? e.air->density(alt) : 0;
-        const dvec3 up = f.up(), flat = f.heading, side = f.right(), look = f.forward(); const double before = length(vel); haste = e.gas() ? joveHaste(alt, dot(vel, up) > 50) : 1; const double calm = dt; dt *= haste;
+        const dvec3 up = f.up(), flat = f.heading, side = f.right(), look = f.forward(); const double before = length(vel); haste = e.gas() ? gasHaste(e, alt, dot(vel, up) > 50) : 1; const double calm = dt; dt *= haste;
         if (clear > Flight::EYE + .6 || in.up > .05) grounded = false;
         if (grounded) {   // po ziemi się chodzi; startuje się Spacją, żeby spojrzenie w górę nie wystrzeliło spacerowicza
             const dvec3 want = flat * in.forward + side * in.right; const double k = 1 - std::exp(-dt / (before > 15 ? .8 : .15)); vel = vel - up * dot(vel, up); vel = vel + (want * ((burn ? RUN : WALK) * throttle / std::max(length(want), 1.)) - vel) * k;
@@ -37,16 +37,19 @@ struct Ride {
         // Przy środku Jowisza nie ma „góry”, więc Spacja pcha ku górze kadru.
         const dvec3 lift = f.free > .5 ? cross(side, look) : up; dvec3 want = f.forward() * in.forward + side * in.right + lift * in.up; double gas = std::min(length(want), 1.); if (length(want) > 1) want = normalize(want);
         spool += (gas - spool) * (1 - std::exp(-dt / (gas > spool ? .9 : .35))); nose += (gas - nose) * (1 - std::exp(-dt / 1.5)); wing += (std::max(in.forward, 0.) * gas - wing) * (1 - std::exp(-dt / 1.5));
-        const double r = length(f.pos), g = e.pull(r), force = (engine(before, alt, burn) + (e.gas() && alt < 0 ? std::max(g - e.gravity, 0.) : 0)) * throttle; // w głębi silnik nadąża za rosnącym ciążeniem
+        const double r = length(f.pos), g = e.pull(r), force = (engine(before, alt, burn) + (e.star() ? std::max(g - 20, 0.) : e.gas() && alt < 0 ? std::max(g - e.gravity, 0.) : 0)) * throttle; // w głębi silnik nadąża za rosnącym ciążeniem
         dvec3 pull = want * (gas > 1e-6 ? force * spool / std::max(gas, .3) * std::min(gas / .3, 1.) : 0);
         if (before > most(clear) && before > 1) { const dvec3 d = vel * (1 / before); const double more = dot(pull, d); if (more > 0) pull = pull - d * more; }
         dvec3 acc = pull - up * g; const double own = before > 1 ? dot(pull, vel) / before : length(pull);
-        if (hover) { const double hold = std::min(force + g, 60.); dvec3 fix = up * g; if (gas < .05) { dvec3 b = vel * -1.2; if (length(b) > hold) b = normalize(b) * hold; fix = fix + b; } acc = acc + fix; }
+        if (hover) { const double hold = std::min(force + g, e.star() ? 1e4 : 60.); dvec3 fix = up * g; if (gas < .05) { dvec3 b = vel * -1.2; if (length(b) > hold) b = normalize(b) * hold; fix = fix + b; } acc = acc + fix; }
         vel = vel + acc * dt;
         if (air < 1e-9 && clear > 1e5 && length(vel) > most(clear)) vel = vel * (1 - (1 - most(clear) / length(vel)) * (1 - std::exp(-dt * 1.5))); // silnik hamuje sam, gdy zbliżamy się do celu szybciej, niż da się potem wyhamować
+        if (const double field = e.star() ? gasShield(e, alt) : 0; field > 0) { // przy Słońcu ciąg i opór nic by nie znaczyły: statek niesie pole, które samo dobiera tempo opadania
+            const double pace = gasFall(e, alt); const dvec3 way = (gas > .02 ? want * 1.3 : hover ? dvec3{} : up * -1.) * pace; vel = vel + (way - vel) * ((1 - std::exp(-calm / 1.1)) * field); f.pos = f.pos + vel * dt; if (length(f.pos) < 1) f.pos = {1, 0, 0};
+            f.heading = normalize(f.heading - f.up() * dot(f.heading, f.up())); f.hold(look, side); feel(e, f, own, calm); return; }
         // Opór liczony tak, żeby nawet przy uderzeniu w atmosferę z prędkością kosmiczną rachunek był stabilny.
         double v = length(vel); mach = air > 1e-7 ? v / (sound(alt) * (e.gas() ? 2.8 : 1)) : 0; double thick = air * wall(mach);
-        if (const double field = e.gas() ? joveShield(alt) : 0; field > 0) { const double pace = joveFall(alt); thick = std::exp(std::log(thick) * (1 - field) + std::log(e.gravity / (LOOSE * pace * pace)) * field); }
+        if (const double field = e.gas() ? gasShield(e, alt) : 0; field > 0) { const double pace = gasFall(e, alt); thick = std::exp(std::log(thick) * (1 - field) + std::log(e.gravity / (LOOSE * pace * pace)) * field); }
         const double k = (LOOSE + (SLICK - LOOSE) * (e.gas() && alt < -6e4 ? 0 : nose)) * thick, slow = 1 / (1 + k * v * dt); const double drag = v * (1 - slow) / dt; vel = vel * slow;
         // Dziób ustawia się z wiatrem: w powietrzu tor skręca za wzrokiem, a kadłub daje trochę siły nośnej.
         if (wing > .01 && v > 1) { const dvec3 d = f.forward(), across = vel - d * dot(vel, d); vel = vel - across * (1 - std::exp(-dt * .0032 * air * v * wing)); }
@@ -61,7 +64,7 @@ struct Ride {
         const double alt = e.gas() ? e.column(f.pos) : std::max(e.altitude(f.pos), 0.), v = length(vel); mach = air > 1e-7 ? v / (sound(alt) * (e.gas() ? 2.8 : 1)) : 0;
         push += (std::clamp(thrust / 26, -1., 1.) * std::min(v / 25, 1.) - push) * (1 - std::exp(-dt / .5));
         press = std::sqrt(std::clamp(air * v * v / (270. * 270), 0., 1.)); const double x = (mach - .97) / (mach < .97 ? .10 : .055); buffet = std::exp(-x * x) * std::clamp(air * 4, 0., 1.);
-        const double bare = e.gas() ? 1 - joveShield(alt) : 1; press *= .25 + .75 * bare; buffet *= bare; const double flux = bare * std::sqrt(air) * v * v * v, y = std::clamp((std::log10(std::max(flux, 1.)) - 9.15) / .75, 0., 1.); heat += (y * y * (3 - 2 * y) - heat) * (1 - std::exp(-dt / .5)); // jak przy wejściu w atmosferę: gęstość i sześcian prędkości
+        const double bare = e.gas() ? 1 - gasShield(e, alt) : 1; if (e.star()) { press = heat = buffet = 0; return; } press *= .25 + .75 * bare; buffet *= bare; const double flux = bare * std::sqrt(air) * v * v * v, y = std::clamp((std::log10(std::max(flux, 1.)) - 9.15) / .75, 0., 1.); heat += (y * y * (3 - 2 * y) - heat) * (1 - std::exp(-dt / .5)); // jak przy wejściu w atmosferę: gęstość i sześcian prędkości
     }
 };
 
@@ -85,21 +88,21 @@ struct Pilot {
         std::vector<dvec3> p3(N + 1); std::vector<double> ds(N + 1), v(N + 1), acc(N + 1); for (int i = 0; i <= N; i++) p3[i] = at(double(i) / N, e.radius);
         for (int i = 0; i <= N; i++) {
             const double alt = e.gas() ? e.column(p3[i]) : std::max(e.altitude(p3[i]), 0.), rho = e.air ? e.air->density(alt) : 0, clear = std::max(e.clearance(p3[i]), 0.); if (i) ds[i] = length(p3[i] - p3[i - 1]);
-            double top = std::min(6 + .5 * clear, Ride::most(clear)); if (e.gas() && alt < 0) top = std::min(top, std::max(joveFall(alt) * joveShield(alt), std::min(700., length(p3[i]) / 20 + .5))); else if (rho > 1e-9) top = std::min(top, rho > .16 ? .86 * Ride::sound(alt) : 270 / std::sqrt(rho)); // gęste powietrze: lot tuż pod barierą
+            double top = std::min(6 + .5 * clear, Ride::most(clear)); if (e.star() && alt < 3e6) top = gasFall(e, alt); else if (e.gas() && alt < 0) top = std::min(top, std::max(gasFall(e, alt) * gasShield(e, alt), std::min(700., length(p3[i]) / 20 + .5))); else if (rho > 1e-9) top = std::min(top, rho > .16 ? .86 * Ride::sound(alt) : 270 / std::sqrt(rho)); // gęste powietrze: lot tuż pod barierą
             if (i && i < N) { const dvec3 x = p3[i] - p3[i - 1], y = p3[i + 1] - p3[i]; const double lx = length(x), ly = length(y); if (lx > 1e-6 && ly > 1e-6) { const double bend = length(normalize(y) - normalize(x)) / ((lx + ly) / 2); if (bend > 1e-12) { const double R = 1 / bend, z = R / 25 * Ride::thin(rho); top = std::min(top, (z + std::sqrt(z * z + 4 * 30 * R)) / 2); } } }
             v[i] = top; acc[i] = rho;
         }
         const dvec3 way = p3[1] - p3[0]; v[0] = std::max(length(way) > 1e-9 ? dot(vel, normalize(way)) : 0, .5); v[N] = .5;
-        auto gain = [&](double s, double rho) { return (e.gas() && rho > .3 ? 30 : 13) + Ride::thin(rho) * s / 20; }; // w głąb Jowisza pomaga ciążenie
+        auto gain = [&](double s, double rho) { return e.star() && s > 0 && rho > 1e-7 ? 1.5e5 : (e.gas() && rho > .3 ? 30 : 13) + Ride::thin(rho) * s / 20; }; // w głąb Jowisza pomaga ciążenie
         for (int i = 1; i <= N; i++) v[i] = std::min(v[i], std::sqrt(v[i - 1] * v[i - 1] + 2 * gain(v[i - 1], acc[i]) * ds[i]));
         for (int i = N - 1; i >= 0; i--) v[i] = std::min(v[i], std::sqrt(v[i + 1] * v[i + 1] + 2 * (e.gas() && acc[i] > 20 ? 150 : gain(v[i + 1], acc[i])) * ds[i + 1])); // w gęstym wnętrzu hamuje samo pole
-        when.assign(N + 1, 0); for (int i = 1; i <= N; i++) when[i] = when[i - 1] + ds[i] / ((v[i] + v[i - 1]) / 2) / (e.gas() ? joveHaste(e.column(p3[i]), h1 > h0) : 1); total = when[N]; fast = v; on = true;
+        when.assign(N + 1, 0); for (int i = 1; i <= N; i++) when[i] = when[i - 1] + ds[i] / ((v[i] + v[i - 1]) / 2) / (e.gas() ? gasHaste(e, e.column(p3[i]), h1 > h0) : 1); total = when[N]; fast = v; on = true;
     }
     // haste: ile razy szybciej płynie czas lotu (Shift).
     void step(Flight& f, Ride& r, const Planet& e, const FlightInput& in, double dt, double haste) {
         t = std::min(t + dt * haste, total); const int i = std::clamp(int(std::upper_bound(when.begin(), when.end(), t) - when.begin()), 1, N); const double span = when[i] - when[i - 1];
         const dvec3 was = f.pos; const double old = length(r.vel); const double x = span > 0 ? (t - when[i - 1]) / span : 1, part = x * (2 * fast[i - 1] + (fast[i] - fast[i - 1]) * x) / (fast[i] + fast[i - 1]); f.pos = at((i - 1 + part) / N, e.radius); if (e.clearance(f.pos) < Flight::EYE) f.pos = f.up() * (e.level(f.pos) + e.ground(f.pos) + Flight::EYE);
-        r.haste = e.gas() ? joveHaste(e.column(f.pos), h1 > h0) : 1; r.vel = (f.pos - was) * (1 / dt / r.haste); r.air = e.air ? e.air->density(e.gas() ? e.column(f.pos) : std::max(e.altitude(f.pos), 0.)) : 0; r.grounded = false; r.hit = 0; const double v = length(r.vel);
+        r.haste = e.gas() ? gasHaste(e, e.column(f.pos), h1 > h0) : 1; r.vel = (f.pos - was) * (1 / dt / r.haste); r.air = e.air ? e.air->density(e.gas() ? e.column(f.pos) : std::max(e.altitude(f.pos), 0.)) : 0; r.grounded = false; r.hit = 0; const double v = length(r.vel);
         f.step(e, {.yaw = in.yaw, .pitch = in.pitch}, dt); idle = std::abs(in.yaw) + std::abs(in.pitch) > 1e-5 ? 0 : idle + dt;
         // Wzrok idzie za torem, a na końcu na cel. Ruch myszy przerywa to na dwie sekundy.
         const double left = total - t, ending = std::clamp(1 - left / 14, 0., 1.), k = (1 - std::exp(-dt / 1.6)) * std::clamp((idle - 2) / 1.5, 0., 1.); const dvec3 up = f.up();

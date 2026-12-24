@@ -20,7 +20,7 @@ inline double max(double a, double b) { return a > b ? a : b; }
 inline float clamp(float v, double a, double b) { return std::clamp(v, float(a), float(b)); }
 inline thread_local const int16_t* mapData = nullptr; inline thread_local int world = 0; // mapa świata, o który ktoś właśnie pyta (ustawia Terrain)
 #define WORLD world
-struct PlotData { uint face; int x, y, low; uint level; float unit; std::vector<int16_t> h; }; inline std::vector<PlotData> plots; inline int plotFrom[8]{}, plotMany[8]{}; // dokładne kwadraty z moon.hpp; dla każdego świata: pierwszy i ile ich jest
+struct PlotData { uint face; int x, y, low; uint level; float unit; std::vector<int16_t> h; }; inline std::vector<PlotData> plots; inline int plotFrom[9]{}, plotMany[9]{}; // dokładne kwadraty z moon.hpp; dla każdego świata: pierwszy i ile ich jest
 inline int plotCount() { return plotMany[world]; } inline const PlotData& plotOf(int i) { return plots[size_t(plotFrom[world] + i)]; } inline uint plotLevel(int i) { return plotOf(i).level; } inline uint plotFace(int i) { return plotOf(i).face; } inline int plotX(int i) { return plotOf(i).x; } inline int plotY(int i) { return plotOf(i).y; }
 inline float plotCell(int i, int x, int y) { const auto& p = plotOf(i); return float(p.h[size_t(y) * 2048 + size_t(x)]) * p.unit + float(p.low); }
 inline constexpr int SIDE = 4099; // 4097 próbek i ramka

@@ -21,7 +21,7 @@ struct Drift {
     }
     dvec3 turn(dvec3 v) const { return v + (now.fromStars(was.toStars(v, *e), *e) - v) * k; }
     dvec3 point(dvec3 p) const { return turn(p) + shift * k; }
-    void carry(Flight& f, dvec3* vel, bool loose = true) const { double core = e->gas() ? std::clamp((1.1e7 - length(f.pos)) / 7e6, 0., 1.) : 0; core = core * core * (3 - 2 * core); f.free = loose ? std::max(k, core) : 0; if (k <= 0) return; // przy środku planety nie ma „dołu”, więc kamera jest wolna jak w kosmosie
+    void carry(Flight& f, dvec3* vel, bool loose = true) const { double core = e->gas() ? std::clamp((e->radius * .154 - length(f.pos)) / (e->radius * .098), 0., 1.) : 0; core = core * core * (3 - 2 * core); f.free = loose ? std::max(k, core) : 0; if (k <= 0) return; // przy środku planety nie ma „dołu”, więc kamera jest wolna jak w kosmosie
         const dvec3 look = turn(f.forward()), side = turn(f.right()); f.pos = point(f.pos); if (vel) *vel = turn(*vel); f.pose(look, side); }
 };
 // Wywołuj po każdym ruchu. Kto wleci w zasięg Księżyca albo Marsa, przechodzi do jego układu; zapas 10% chroni przed przeskakiwaniem tam i z powrotem.
@@ -48,7 +48,7 @@ struct Voyage {
     dvec3 star(double s, const Sky& sky) const {
         const dvec3 ca = sky.place(*a), cb = sky.place(*b), way = normalize(cb - ca); const double h0 = at(rise, s), h1 = at(fall, total - s); double u = std::clamp((s - half + 45) / 90, 0., 1.); u = u * u * u * (u * (u * 6 - 15) + 10);
         const dvec3 A = ca + lean(sky.toStars(da, *a), way, h0) * (ha + h0), B = cb + lean(sky.toStars(db, *b), way * -1, h1) * (hb + h1); dvec3 p = A * (1 - u) + B * u;
-        if (a != &JUPITER && b != &JUPITER && (a->id > 3 || b->id > 3)) { const dvec3 q = p - sky.place(JUPITER); const double d = length(q), R = JUPITER.radius; double w = std::clamp((3.2e8 - d) / 1.8e8, 0., 1.); w = w * w * (3 - 2 * w); p = p + (d > 1 ? q * (1 / d) : dvec3{0, 0, 1}) * (w * (std::hypot(d, 1.7 * R) - d)); } // Jowisz bywa na drodze: tor go omija
+        if (a != &JUPITER && b != &JUPITER && ((a->id > 3 && !a->star()) || (b->id > 3 && !b->star()))) { const dvec3 q = p - sky.place(JUPITER); const double d = length(q), R = JUPITER.radius; double w = std::clamp((3.2e8 - d) / 1.8e8, 0., 1.); w = w * w * (3 - 2 * w); p = p + (d > 1 ? q * (1 / d) : dvec3{0, 0, 1}) * (w * (std::hypot(d, 1.7 * R) - d)); } // Jowisz bywa na drodze: tor go omija
         return p;
     }
     // Zwraca, czy w tej klatce zmienił się świat.

@@ -30,7 +30,8 @@ struct Planet {
     double squash = 0;               // gazowy olbrzym: ile razy promień równikowy jest większy od biegunowego; 0: ciało z gruntem
     double floor = 0;                // jak głęboko pod poziom 1 bara wolno zejść, m (ujemne)
 
-    bool gas() const { return squash > 0; }
+    bool gas() const { return squash > 0; }                                // brak gruntu: gazowy olbrzym albo Słońce
+    bool star() const { return id == 8; }
     bool open() const { return terrain || gas(); }                         // czy jest po czym albo w czym latać
     double level(dvec3 p) const { if (!gas()) return radius; const double s = p.z / length(p); return radius / std::sqrt(1 + (squash * squash - 1) * s * s); } // promień poziomu zero w tym kierunku
 
@@ -40,7 +41,7 @@ struct Planet {
     }
     double altitude(dvec3 p) const { return length(p) - level(p); }          // nad poziomem morza
     double column(dvec3 p) const { return gas() ? altitude(p) * (radius / level(p)) : altitude(p); } // głębokość w tabelach wnętrza: spłaszczenie nie zmienia tego, że środek jest jeden
-    double pull(double r) const { return gas() ? gravity * joveGravity(r / radius) : gravity * radius * radius / (r * r); } // ciążenie w odległości r od środka
+    double pull(double r) const { return star() ? gravity * sunGravity(r / radius) : gas() ? gravity * joveGravity(r / radius) : gravity * radius * radius / (r * r); } // ciążenie w odległości r od środka
     double ground(dvec3 p) const;                                          // wysokość gruntu albo wody w tym kierunku
     double clearance(dvec3 p) const { return altitude(p) - ground(p); }    // nad gruntem
 };
@@ -56,9 +57,18 @@ inline Planet IO{"Io", 1'821'600.0 - 4000, nullptr, nullptr, 1.796, 4, 4000, "Io
 inline Planet EUROPA{"Europa", 1'560'800.0 - 2000, nullptr, nullptr, 1.314, 5, 2000, "Europy"};
 inline Planet GANYMEDE{"Ganimedes", 2'634'100.0 - 3000, nullptr, nullptr, 1.428, 6, 3000, "Ganimedesa"};
 inline Planet CALLISTO{"Kallisto", 2'410'300.0 - 3000, nullptr, nullptr, 1.235, 7, 3000, "Kallisto"};
-inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO}; inline constexpr int WORLD_COUNT = 8;  // kolejność jak w U.world
+// Słońce. Zero to fotosfera, czyli miejsce, z którego dociera do nas światło.
+inline Planet SUN{"Słońce", SUN_R, nullptr, &SUN_AIR, 274.0, 8, 0, "Słońca", 1.0, -SUN_R};
+inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN}; inline constexpr int WORLD_COUNT = 9;  // kolejność jak w U.world
 inline const Planet* HERE = &EARTH;                    // świat, w którego układzie jest kamera; zmienia go settle() z voyage.hpp
-inline double reachOf(const Planet& p) { return p.id == 1 ? 6e7 : p.id == 2 ? 5e8 : p.id == 3 ? 6e9 : p.id == 4 ? 2.5e7 : p.id == 5 ? 4e7 : p.id == 6 ? 6e7 : p.id == 7 ? 7e7 : 1e30; } // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
+inline double reachOf(const Planet& p) { return p.id == 1 ? 6e7 : p.id == 2 ? 5e8 : p.id == 3 ? 6e9 : p.id == 4 ? 2.5e7 : p.id == 5 ? 4e7 : p.id == 6 ? 6e7 : p.id == 7 ? 7e7 : p.id == 8 ? 2.5e10 : 1e30; } // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
+
+// Gaz w tym miejscu, tempo spadania, pole ochronne i bieg czasu: Jowisz albo Słońce. h: Planet::column.
+inline GasPoint gasAt(const Planet& e, double h) { return e.star() ? sunAt(h) : joveAt(h); }
+inline double gasFall(const Planet& e, double h) { return e.star() ? sunFall(h) : joveFall(h); }
+inline double gasShield(const Planet& e, double h) { return e.star() ? sunShield(h) : joveShield(h); }
+inline double gasHaste(const Planet& e, double h, bool up) { return e.star() ? sunHaste(h) : joveHaste(h, up); }
+inline double gasSensors(const Planet& e, double h) { return e.star() ? 0 : joveSensors(h); }
 
 // Osie w danym miejscu: wschód, północ, góra.
 struct Frame {
@@ -107,6 +117,16 @@ inline Placeholder PLACEHOLDERS[] = {
     {&JUPITER, "Biały żar, 10 tys. barów", -2, -20, -1.375e6, 0, 1, {}, -6, 80},
     {&JUPITER, "Nad oceanem metalicznego wodoru", -2, -20, -8.3e6, 0, 1, {}, -22, 80},
     {&JUPITER, "Środek Jowisza, 41 milionów barów", -2, -20, -71486e3, 0, 1, {}, 6, 8},
+    // Słońce: jak przy Jowiszu, width to wysokość nad fotosferą.
+    {&SUN, "Słońce, cała tarcza", 6, -8, 2.3e9, 0, 1, {}, -88, 0},
+    {&SUN, "Grupa plam większa od Jowisza", 5, 22, 2.4e8, 0, 1, {}, -62, 0},
+    {&SUN, "Łuki plazmy nad plamami", 13, 3, 3.5e7, 0, 1, {}, 1, 88},
+    {&SUN, "Nad morzem granul", 2, -10, 3.2e6, 0, 1, {}, -16, 60},
+    {&SUN, "Strefa konwekcji", 2, -10, -6e7, 0, 1, {}, -14, 60},
+    {&SUN, "Tachoklina, kuźnia pola magnetycznego", 2, -10, -1.97e8, 0, 1, {}, -4, 80},
+    {&SUN, "Strefa promienista", 2, -10, -3.6e8, 0, 1, {}, -14, 60},
+    {&SUN, "Brzeg jądra", 2, -10, -5.35e8, 0, 1, {}, -30, 60},
+    {&SUN, "Środek Słońca, 15,7 mln stopni", 2, -10, -695.69e6, 0, 1, {}, 6, 8},
     // Księżyce Jowisza: height ujemne znaczy punkt widokowy w powietrzu: width m nad gruntem, away pochylenie, look kierunek (stopnie).
     {&IO, "Io, cała tarcza", 5, 35, 7.5e6, -1, 1, {}, -88, 0},
     {&IO, "Loki Patera, jezioro lawy", 11.5, 50, 400, -1, 1, {}, -4, 80},

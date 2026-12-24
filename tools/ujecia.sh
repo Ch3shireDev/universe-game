@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stały zestaw ujęć ze wszystkich światów: tools/ujecia.sh KATALOG [grupa]. Grupy: ziemia, miasto, ksiezyc, mars, jowisz, io, europa, ganimedes, kallisto.
+# Stały zestaw ujęć ze wszystkich światów: tools/ujecia.sh KATALOG [grupa]. Grupy: ziemia, miasto, ksiezyc, mars, jowisz, io, europa, ganimedes, kallisto, slonce.
 # Te same miejsca i minuty za każdym razem, żeby dało się porównać wersje (tools/porownaj.py).
 set -e; cd "$(dirname "$0")/.."; out=${1:?podaj katalog}; only=$2
 make -q || { echo "Najpierw make: program jest starszy niż kod"; exit 1; }
@@ -17,4 +17,5 @@ one jowisz    --jupiter  -22,0,30000,60,-5,300  -22,0,40000000,0,-80,300  10,0,-
 one io        --io       12.2,50,400,60,-4,300
 one europa    --europa   9,-87,300,60,-5,0
 one ganimedes --ganymede 3.4,-160,300,320,-6,6700  9,-78,-300,90,3,5700
+one slonce    --sun      6,-8,2.3e9,0,-88,0  13,3,3.5e7,88,1,0  2,-10,3.2e6,60,-16,0  2,-10,-6e7,60,-14,0  2,-10,-1.97e8,80,-4,0  2,-10,-6.3e8,60,-50,0
 one kallisto  --callisto 25,-130.3,-440,60,-3,0
