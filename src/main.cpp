@@ -15,8 +15,9 @@ int main(int argc, char** argv) {
     EARTH.terrain = &terrain;
     std::vector<uint32_t> cover(terrain.map.size());
     if (std::ifstream f(root + "/assets/earth/cover.bin", std::ios::binary); !f.read(reinterpret_cast<char*>(cover.data()), std::streamsize(cover.size() * 4))) { std::fprintf(stderr, "Brak mapy pokrycia terenu. Pobierz ją: python3 -P tools/fetch_cover.py\n"); return 1; }
-    for (const Planet* p : WORLDS) loadWorld(*p); if (IAPETUS.terrain) aimMonolith(); EARTH.terrain->use();
+    auto brush = std::async(std::launch::async, paintWorlds); // rozpakowuje się razem z miastami
     glsl::coverData = cover.data(); remodel = oldtown::build; loadCities(root + "/assets/earth"); suburbs(cover, cities); surroundings(cover, cities, root + "/assets/earth"); glsl::coverData = cover.data();   // miasta biorą wysokości gruntu, więc po mapie pokrycia
+    brush.wait(); for (const Planet* p : WORLDS) loadWorld(*p); if (IAPETUS.terrain) aimMonolith(); EARTH.terrain->use();
     if (!o.wav.empty()) return soundOfPlace(o);
     const AirTables air(EARTH.radius, EARTH_AIR); Text text(FONT); Renderer r; const AirTables red(MARS.radius, MARS_AIR); if (MARS.terrain) r.marsTables = &red;
     if (o.world && o.world->open()) HERE = o.world;

@@ -15,7 +15,7 @@ vec3 lit(vec3 sun, vec3 sky, float c, float tau, float x) {
     float s = 0., a = 1., b = 1.; for (int k = 0; k < 4; k++) { s += a * phase(c, b) * exp(-tau * b); a *= .62; b *= .42; }
     return sun * s * 1.55 + sky * mix(.35, .95, x) / PI * .5 + sun * max(U.sun.z, 0.) * .012 * (1. - x);
 }
-layout(set=0, binding=50) uniform sampler2D bodies[13];
+layout(set=0, binding=50) uniform sampler2D bodies[BODIES];
 #include "rings.glsl"
 #include "gas.glsl"
 #include "jovecloud.glsl"
@@ -47,6 +47,27 @@ vec4 dustRay(vec3 d, float wall, float jitter, float pix, out float far) {
     }
     far = weight > 1e-5 ? far / weight : 1e6; return sum;
 }
+// Wenus i Tytan: marsz przez całą grubą atmosferę. Zwraca światło i prześwit; far: skąd ono głównie pochodzi.
+float veilPuff(vec3 q, float size) { float n = (textureLod(shapeT, q * vec3(1, 1, 1.6) / 131072., log2(max(size / 1024., 1.))).r - .54) * .9 + (textureLod(shapeT, q.yzx / 32768., log2(max(size / 256., 1.))).r - .54) * .85; if (size < 900.) n += (textureLod(shapeT, q.zxy / 8192., log2(max(size / 64., 1.))).r - .54) * .52 * (1. - smoothstep(500., 900., size)); return n; }
+// Trzy piętra chmur Wenus, 1/m. Wierzchnie faluje o kilka kilometrów, w środkowym są prześwity.
+float veilDeck(vec3 q, float h, float size) { if (h < 44e3 || h > 76e3) return 0.; float n = veilPuff(q, size); return smoothstep(46.5e3, 48.5e3, h + n * 5e3) * smoothstep(54.5e3, 52e3, h - n * 9e3) * 2.4e-3 * smoothstep(-.16, .08, n) + smoothstep(57.5e3, 60e3, h + n * 4e3) * smoothstep(67.5e3, 65.5e3, h - n * 17e3) * 1.6e-3; }
+vec4 veilRay(vec3 d, float wall, float jitter, float pix, out float far) {
+    bool venus = U.world == 16; float R0 = U.R + veilZero(), H = U.h - veilZero(), D = R0 + H, b = D * d.z, q2 = D * D * dot(d.xy, d.xy), rt = R0 + veilTop(), disc = rt * rt - q2; far = 1e6; if (disc <= 0.) return vec4(0, 0, 0, 1); disc = sqrt(disc); float t0 = max(-b - disc, 0.), t1 = min(-b + disc, wall); if (t1 <= t0) return vec4(0, 0, 0, 1);
+    float inside = H < veilTop() ? 1. : 0.; if (inside > .5) t1 = min(t1, t0 + (venus ? 420e3 : 1.4e6)); float len = t1 - t0;
+    const int N = 88; vec3 sum = vec3(0), T = vec3(1), wind = turn(U.axis[1] * U.axis[0].z - U.axis[0] * U.axis[1].z) * U.wind * 109.227; float prev = 0., weight = 0., c = dot(d, U.sun); far = 0.;   // wind: 110 m/s wzdłuż równoleżnika, 60 razy szybciej niż obraca się planeta
+    for (int i = 0; i < N; i++) {
+        float x = float(i + 1) / float(N); x = mix(x, x * x * x, inside); float ds = len * (x - prev), t = t0 + len * prev + ds * jitter; prev = x; vec3 p = d * t; float r = length(p + vec3(0, 0, D)), h = r - R0, mu = dot(p + vec3(0, 0, D), U.sun) / r, size = max(t * pix, ds * .25), lit2 = 1.; vec3 ext = veilPath(h);
+        if (venus) {
+            ext += 2.4e-5 * exp(-max(h - 70e3, 0.) / 5e3) * smoothstep(64e3, 71e3, h); vec3 q = turn(p) + U.drift + wind; float deck = veilDeck(q, h, size); ext += deck;
+            if (deck > 1e-6 && mu > -.05) { float tau = 0., l = 0., st = 700.; for (int k = 0; k < 4; k++) { tau += veilDeck(q + turn(U.sun) * (l + st * .5), h + mu * (l + st * .5), max(size, st * .5)) * st; l += st; st *= 2.4; } lit2 = exp(-tau * .55) + .22 * exp(-tau * .09); }   // garby chmur rzucają cień na siebie nawzajem
+        } else { ext += vec3(.8, 1., 1.7) * 2.6e-7 * exp(-pow((h - 440e3) / 26e3, 2.));   // oderwana warstwa mgły, z boku widać ją jako cienki niebieski rąbek
+            if (h > 9e3 && h < 26e3) { vec3 q = turn(p) + U.drift; float n = (textureLod(shapeT, q / 262144., log2(max(size / 2048., 1.))).r - .54) + (textureLod(shapeT, q.yzx / 65536., log2(max(size / 512., 1.))).r - .54) * .5; ext += 1.2e-4 * smoothstep(.13, .30, n) * smoothstep(9e3, 13e3, h) * smoothstep(26e3, 19e3, h); } }   // rzadkie obłoki metanu
+        vec3 st = exp(-ext * ds), J = veilGlow(h, mu, d); float a = exp(-dot(veilAbove(h), vec3(.3, .5, .2)) * .6 - max(veilClouds(h) - 9., 0.) * .5), high = venus ? smoothstep(50e3, 62e3, h) : 1.;
+        if (venus) J = J * mix(1., .34, high) + vec3(1., .95, .84) * veilDay(mu, h) * high * lit2 * (.42 + .30 * pow(max(.5 + .5 * c, 0.), 7.)) * exp(-max(57e3 - h, 0.) / 4e3) / PI * 1.5; else { J += vec3(1., .80, .50) * a * smoothstep(-.12, .1, mu) * .10 * pow(max(.5 + .5 * c, 0.), 7.); J = mix(J, vec3(.36, .44, .74) * veilDay(mu, h) * (.03 + .10 * pow(max(.5 + .5 * c, 0.), 5.)), smoothstep(190e3, 380e3, h)); }
+        vec3 k = T * (1. - st); sum += J * k; far += t * k.g; weight += k.g; T *= st; if (T.r < .003) { T = vec3(0); break; }
+    }
+    far = weight > 1e-5 ? far / weight : 1e6; return vec4(sum, dot(T, vec3(.40, .40, .20)));
+}
 void main() {
     ivec2 g = ivec2(gl_GlobalInvocationID.xy), half2 = (U.res + 1) / 2; if (any(greaterThanEqual(g, half2))) return;
     ivec2 p = min(g * 2, U.res - 1); vec3 d = ray(vec2(p) + .5);
@@ -66,6 +87,7 @@ void main() {
         float t; sum = joveClouds(d, jitter, pix, t); if (sum.a < .9999) { vec3 L = joveAir(d, t, 10, T); sum.rgb = sum.rgb * T + L * (1. - sum.a); } sum = mix(vec4(0, 0, 0, 1), sum, joveNear());
         imageStore(rawI, g, sum); imageStore(farI, g, vec4(t / GK)); return;
     }
+    if (veiled()) { float t; sum = veilRay(d, wall, jitter, pix, t); imageStore(rawI, g, sum); imageStore(farI, g, vec4(t)); return; }
     if (U.world == 2) {
         float t; sum = dustRay(d, wall, jitter, pix, t); if (sum.a < .9999) { vec3 L = atmosphere(d, t, 12, T); sum.rgb = sum.rgb * T + L * (1. - sum.a) * dustDown(U.dust.y); }
         imageStore(rawI, g, sum); imageStore(farI, g, vec4(t)); return;

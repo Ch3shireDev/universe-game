@@ -69,7 +69,7 @@ Część 3 dotyczy tylko tego repozytorium: w nowym projekcie zastąp ją własn
 Ziemia w skali 1:1, po której się lata: od ulicy po orbitę bez cięcia. Wizja, ramy, etapy i estymacje: `README.md`.
 
 **Stan (24 grudnia 2026).** Ziemia: teren z prawdziwych wysokości, chmury, pogoda, pokrycie i drzewa na całym świecie, Warszawa i Nowy Jork z OpenStreetMap, Starówka według zdjęć, z ludźmi i ruchem, reszta miast wymyślona.
-Inne światy, wszystkie z lotem bez cięcia: Księżyc (Apollo), Mars (łaziki, burze), Jowisz do środka i cztery księżyce, Słońce do jądra, Saturn z pierścieniami i Japet, Pluton i Charon, dwa Monolity.
+Inne światy, wszystkie z lotem bez cięcia: Księżyc (Apollo), Mars (łaziki, burze), Jowisz do środka i cztery księżyce, Słońce do jądra, Saturn z pierścieniami, Japetem, Enceladusem i Tytanem, Merkury, Wenus, Ceres, Pluton i Charon, dwa Monolity.
 Lot na siłach, autopilot, mgła, obiektywy, ray tracing światła otoczenia. Nie ma jeszcze: kafelków wysokości i prawdziwego oceanu (etap 1), kopania (etap 5). Po każdym kroku aktualizuj ten akapit i README.
 
 ```bash
@@ -156,7 +156,9 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 
 #### Inne światy
 - `HERE` to ciało, w którego układzie jest kamera, w shaderach `U.world`. W grze pisz `HERE`, nie `EARTH`. Zmienia je `settle`: wygrywa najmniejszy zasięg (`reachOf`), w którym jest statek.
-- Nowy świat: `WORLDS` i `WORLD_COUNT`, `WORLD_FILES` w `moon.hpp` (pliki, opcja wiersza poleceń, barwa zastępcza), orbita i osie w `Sky::place`/`axes`, `SLOT` i `plotCell` w `ground.glsl`, lista map w `render.hpp`, `faceLong` i gałąź w `bareGround`, shader gruntu, `body` w `scene.comp`. Rosną też `other`, `otherAx`, `otherId`, `bodies`, `globes`, `gb`.
+- Nowy świat: `WORLDS` i `WORLD_COUNT`, `WORLD_FILES` w `moon.hpp` (pliki, opcja wiersza poleceń, barwa zastępcza), orbita i osie w `Sky::place`/`axes`, `SLOT` i `plotCell` w `ground.glsl`, lista map w `render.hpp`, `faceLong` i gałąź w `bareGround`, shader gruntu, `body` w `scene.comp`. Rosną też `OTHERS` i `BODIES` w `common.glsl` (z nimi `Renderer::BODIES`), `reachOf`, a obrót i orbita to wiersze w `SPINS`, `TIDES` w `sky.hpp`.
+- Wysokości czyta z dysku system (`MapFile`, mmap), barwy rozpakowują wątki (`paintWorlds`). Na karcie są trzy mapy gruntu: Ziemia, bieżący świat i następny; dosyła je po 8 MB na klatkę `Renderer::bringMaps`, a miejsce niesie `U.mapSlot`.
+- Każdą nową mapę sprawdź liczbą: środek (0 czy 180) i skalę wysokości najłatwiej poznać po znanym szczycie albo kraterze (Merkury był w półmetrach i obrócony o 180 stopni, a wyglądał wiarygodnie). Test zostaje w `--selftest`.
 - Pytaj o rodzaj, nie o numer: `gas()`, `star()`, `moonlet()`, `hostOf`, `open()`, w shaderach `giant()`. Liczby gazu bierz przez `gasAt`, `gasFall`, `gasShield`, `gasHaste`, `gasSensors`.
 - `Planet::datum`: kula odniesienia leży pod umownym zerem, bo reszta kodu obcina ujemne wysokości. Na gazowych olbrzymach wysokość bywa ujemna, a poziom zero zależy od szerokości: pisz `level(p)`, nie `radius`, a w tabelach `column(p)`.
 - Szum do map globu licz na kuli (`cloud` w `fetch_galilean.py`), bieguny rozmywa `poles`; na prostokątnej mapie robi się gwiazda. Mapy USGS miewają pośrodku 180. południk. Przy stromych mapach `save(..., exact=True)`, bo OpenCV zaokrągla położenie i robi prążki. Dokładne kwadraty (`plots`) idą w pliku od zgrubnych do dokładnych.
@@ -166,6 +168,7 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 - Mars: `MarsWeather` w `dust.hpp` i `dust.glsl` to ten sam kształt burz; ile pyłu jest nad kamerą, mówi `Renderer::dustNow`. Zmieniając `depth` albo `share`, zmień też `dustStorms`. Barwę gruntu daje rampa z jasności mapy, bo mozaika Vikingów ma podbite kolory.
 - Io, Europa, Ganimedes, Kallisto: `sulfurGround`, `iceGround`, `furrows`, `spires` w `height.glsl`, barwa w `galilean.frag`. Wysokości są odtworzone, nie zmierzone. Opary nad kalderami (`thinair.glsl`) są celowo gęstsze niż w naturze.
 - Japet (10): grunt od poziomu 9 do 23, bo świat jest mały. Monolit (`MONOLITHS`): bryła przez `U.box` z ujemną barwą, rysuje go `monolith`, cień dokłada `shade.comp`. Nie dodawaj go do list ani podpisów.
+- Wenus (16) i Tytan (17), `veiled()`: tablice powietrza są wyłączone, wszystko liczy `veil.glsl` i `veilRay` w `cloud.comp`. Grunt nie dostaje `outDirect`. Barwę daje prawdziwa grubość gazu (`veilAbove`), a zasięg widzenia osobno `veilPath`. Jeziora Tytana leżą na −520 m i muszą być płaskie co do pół metra.
 - Pluton (11) i Charon (12): wysokości prawdziwe tam, gdzie sonda przeleciała blisko. Lód azotowy rozpoznają osobno `nitrogen` w `height.glsl` i alfa mapy (ten sam próg, ok. −700 m). Mgła `plutohaze.glsl` działa też z daleka. Słońce świeci tam z północy, więc widoki patrzą na południe.
 
 #### Olbrzymy i Słońce

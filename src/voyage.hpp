@@ -17,7 +17,7 @@ struct Drift {
         const double h = e->gas() ? std::clamp((e->altitude(pos) / e->radius - .6) / 1.6, 0., 1.) : std::clamp((e->altitude(pos) / e->radius - .05) / .95, 0., 1.); // nad Jowiszem dłużej kręci się razem z nim, żeby zawis nad Plamą trzymał miejsce
         k = h * h * (3 - 2 * h); if (const double ring = ringNear(*e, pos); ring > 0) { k = std::max(k, ring); spin = ring * ringTurn(std::hypot(pos.x, pos.y)) * (b.days - a.days) * 86400; } if (k <= 0) return; const double own = length(pos); double least = 1e30; const Planet* o = nullptr;
         for (const Planet* p : WORLDS) if (p != e) if (const double d = length(pos - was.other(*e, *p)); d < least) least = d, o = p;
-        double w = std::clamp((own / (own + least) - .5) / .3, 0., 1.); w = w * w * (3 - 2 * w); shift = now.fromStars((now.place(*o) - now.place(*e)) - (was.place(*o) - was.place(*e)), *e) * w;
+        double w = std::clamp((own / (own + least) - .5) / .3, 0., 1.); w = w * w * (3 - 2 * w); shift = now.fromStars((now.place(*o) - now.place(*e)) - (was.place(*o) - was.place(*e)), *e) * (w * (1 - ringNear(*e, pos))); // w pierścieniach rządzą pierścienie, a nie Enceladus obok
     }
     dvec3 turn(dvec3 v) const { v = v + (now.fromStars(was.toStars(v, *e), *e) - v) * k; if (spin == 0) return v; const double c = std::cos(spin), s = std::sin(spin); return {v.x * c - v.y * s, v.x * s + v.y * c, v.z}; }
     dvec3 point(dvec3 p) const { return turn(p) + shift * k; }

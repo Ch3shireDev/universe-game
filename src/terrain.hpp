@@ -7,6 +7,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "world.hpp"
 
 // shaders/height.glsl jako C++: te same wzory po obu stronach, więc kolizje zgadzają się z obrazem.
@@ -30,15 +34,19 @@ inline float woodAt(uint face, int i, int j) { if (!coverData || world) return 0
 #include "../shaders/height.glsl"
 }
 
+// Mapa wysokości leży w pliku odwzorowanym w pamięci: system czyta z dysku tylko te kawałki, o które ktoś zapytał, więc kilkanaście światów po 200 MB nic nie kosztuje, dopóki się do nich nie poleci.
+struct MapFile {
+    const int16_t* p = nullptr; size_t n = 0; MapFile() = default; MapFile(const MapFile&) = delete; MapFile& operator=(const MapFile&) = delete; ~MapFile() { close(); }
+    bool open(const std::string& path, size_t want) { close(); const int f = ::open(path.c_str(), O_RDONLY); struct stat s{}; if (f < 0) return false; if (fstat(f, &s) == 0 && size_t(s.st_size) == want * 2) if (void* q = mmap(nullptr, want * 2, PROT_READ, MAP_PRIVATE, f, 0); q != MAP_FAILED) p = static_cast<const int16_t*>(q), n = want; ::close(f); return p; }
+    void close() { if (p) munmap(const_cast<int16_t*>(p), n * 2); p = nullptr; n = 0; }
+    const int16_t* data() const { return p; } size_t size() const { return n; } bool empty() const { return !n; } const int16_t& operator[](size_t i) const { return p[i]; }
+};
 struct Terrain {
-    std::vector<int16_t> map; int world = 0;
+    MapFile map; int world = 0;
     void use() const { glsl::mapData = map.data(); glsl::world = world; }
 
     bool load(const std::string& path) {
-        std::ifstream f(path, std::ios::binary); map.resize(size_t(6) * glsl::SIDE * glsl::SIDE);
-        f.read(reinterpret_cast<char*>(map.data()), std::streamsize(map.size() * 2));
-        if (size_t(f.gcount()) != map.size() * 2) { map.clear(); return false; }
-        use(); return true;
+        if (!map.open(path, size_t(6) * glsl::SIDE * glsl::SIDE)) return false; use(); return true;
     }
     static dvec3 direction(uint32_t face, double u, double v) { // u, v: 0..1 na ścianie; tangens wyrównuje wielkość kratek
         double c[3]; uint32_t a = face >> 1; auto warp = [](double t) { return std::tan(std::numbers::pi / 4 * (2 * t - 1)); };

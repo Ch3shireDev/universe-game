@@ -60,7 +60,7 @@ vec3 joveColor(vec3 d, float px, vec2 toSun, out float relief) {
 void joveRay(vec3 d, out float aa, out float bb) { vec3 A = U.axis[2]; float q = U.gas.y * U.gas.y - 1., R = GR + GH, dA = dot(d, A); aa = 1. + q * dA * dA; bb = R * (d.z + q * dA * A.z); }
 // Cienie księżyców na chmurach. p: miejsce na Jowiszu względem kamery. Własny księżyc, na którym stoimy, też rzuca cień.
 float moonShade(vec3 p) {
-    float lit = 1.; if (U.world > 7) return 1.; for (int i = 0; i < 13; i++) { bool own = i == 12; if (own ? U.world < 4 : U.otherId[i] < 4 || U.otherId[i] > 7) continue; vec3 r = (own ? vec3(0, 0, -U.R - U.h) : U.other[i]) - p; float R = own ? U.R : U.otherR[i], t = dot(r, U.sun), soft = max(t, 0.) * 9e-4 + 1e3; if (t > 0.) lit *= smoothstep(R - soft, R + soft, length(r - U.sun * t)); }
+    float lit = 1.; if (U.world > 7) return 1.; for (int i = 0; i <= OTHERS; i++) { bool own = i == OTHERS; if (own ? U.world < 4 : U.otherId[i] < 4 || U.otherId[i] > 7) continue; vec3 r = (own ? vec3(0, 0, -U.R - U.h) : U.other[i]) - p; float R = own ? U.R : U.otherR[i], t = dot(r, U.sun), soft = max(t, 0.) * 9e-4 + 1e3; if (t > 0.) lit *= smoothstep(R - soft, R + soft, length(r - U.sun * t)); }
     return lit;
 }
 // Ile światła dziennego zostaje na tej wysokości, uśrednione po chmurach. Metan i amoniak zjadają czerwień, więc dzień gaśnie w brudną zieleń.

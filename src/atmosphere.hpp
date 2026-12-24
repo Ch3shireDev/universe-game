@@ -56,6 +56,11 @@ inline constexpr Atmosphere EARTH_AIR{100e3, 1.225, usStandard1976, {5.802e-6, 1
 inline double marsProfile(double z) { return std::exp(-z / 11'100); }
 inline constexpr Atmosphere MARS_AIR{99e3, .045, marsProfile, {19e-6, 10.8e-6, 4.6e-6}, 1.5e-5, .92, 11'100, {.1e-6, 1.1e-6, 3.0e-6}, 12e3, 14e3}; // wartości dla kuli odniesienia 9 km pod umownym zerem, stąd 2,25 raza większe
 
+// Wenus: 65 kg/m3 przy gruncie, 53 razy więcej niż na Ziemi. Tytan: 5,3 kg/m3, a ciążenie jest siedem razy słabsze. Barwami zajmuje się veil.glsl; wysokości od kuli odniesienia.
+inline double venusProfile(double z) { return 53 * std::exp(-std::max(z - 4000, 0.) / 15'900); }
+inline double titanProfile(double z) { return 4.4 * std::exp(-std::max(z - 2500, 0.) / 20'000); }
+inline constexpr Atmosphere VENUS_AIR{190e3, 65, venusProfile, {}, 0, .97, 24e3, {}, 1, 1};
+inline constexpr Atmosphere TITAN_AIR{420e3, 5.3, titanProfile, {}, 0, .97, 24e3, {}, 1, 1};
 inline constexpr Atmosphere SATURN_AIR{6e5, .1, saturnProfile, {}, 0, .97, 24e3, {}, 1, 1, true};
 inline constexpr Atmosphere SUN_AIR{3e6, .1, sunProfile, {}, 0, .97, 24e3, {}, 1, 1, true};
 inline constexpr Atmosphere JUPITER_AIR{300e3, .167, joveProfile, {2.1e-6, 4.3e-6, 10e-6}, 8e-6, .97, 24e3, {}, 1, 1, true};

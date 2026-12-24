@@ -1,5 +1,6 @@
 // Wspólne dla wszystkich shaderów. Osie kamery: x wschód, y północ, z góra, początek w kamerze.
 #extension GL_EXT_scalar_block_layout : require
+const int OTHERS = 17, BODIES = 23;   // liczba światów poza własnym (WORLD_COUNT - 1) i map w bodies[] (Renderer::BODIES)
 struct Box { vec3 c; float hw; vec3 ax; float h; vec3 ay; float top; vec3 az; float below; vec3 color; float bound; };
 struct Quad { ivec4 dst; ivec2 src; float alpha; int pad; };
 struct CityFrame { vec3 pos, ax, ay, az; float extent; };   // środek miasta i jego osie względem kamery
@@ -10,8 +11,8 @@ layout(set=0, binding=0, scalar) uniform UB {
     vec3 drift, drift2; float day, season; vec3 prevPos, prevRight, prevUp, prevFwd; ivec2 prevRes, outRes; uint frame; int reset, clouds; float wind; int trees; vec4 storms[28], storms2[28]; vec3 lightX, lightY; vec2 lightOff; float lightSpan; vec2 farOff; float farSpan; int cities; CityFrame city[4];
       // osie planety w układzie kamery; wysokość gruntu pod kamerą
     vec3 sun; float Rt; vec3 starE; float exposure; vec3 starN; float top; vec3 starU; int air;
-    vec3 rayleigh; float hazeScatter; vec3 ozone; float hazeExt; vec3 sunSeen; float mist; vec2 jitter, prevJitter; int taa, look; float bend, focus; vec2 prevTan; vec3 rushDir; float streak, heat, burst; vec3 oldTown; float oldOn; vec3 oldAxis; float wet, grime, rt; int cars; int world, plots, plotFrom; vec3 other[12]; float otherR[12]; vec3 otherAx[36]; int otherId[12]; ivec4 plot[8]; vec2 plotInfo[8]; vec4 camp[3]; vec4 sky1, sky2;   // pogoda przy kamerze: śnieg na ziemi, deszcz mm/h, sypiący śnieg mm/h, wiatr; zamieć, liście, przyspieszona droga opadu, jesień; opóźniona pora roku i kierunek
-    vec3 fall; float late, fallSign; vec4 visor, gas; float visorRun, sunSize, spotTurn, chill, crush, ember; vec3 core; float sense; vec4 bolt[3], swirl, ring; vec3 walk; vec4 dust, dustAt[8], dustIs[8], dustGo[8];   // Mars: pył poza burzami, pył nad kamerą, liczba burz, wiatr m/s; środki burz; promień m i grubość optyczna
+    vec3 rayleigh; float hazeScatter; vec3 ozone; float hazeExt; vec3 sunSeen; float mist; vec2 jitter, prevJitter; int taa, look; float bend, focus; vec2 prevTan; vec3 rushDir; float streak, heat, burst; vec3 oldTown; float oldOn; vec3 oldAxis; float wet, grime, rt; int cars; int world, plots, plotFrom; vec3 other[OTHERS]; float otherR[OTHERS]; vec3 otherAx[3 * OTHERS]; int otherId[OTHERS]; ivec4 plot[8]; vec2 plotInfo[8]; vec4 camp[3]; vec4 sky1, sky2;   // pogoda przy kamerze: śnieg na ziemi, deszcz mm/h, sypiący śnieg mm/h, wiatr; zamieć, liście, przyspieszona droga opadu, jesień; opóźniona pora roku i kierunek
+    vec3 fall; float late, fallSign; vec4 visor, gas; float visorRun, sunSize, spotTurn, chill, crush, ember; vec3 core; float sense; vec4 bolt[3], swirl, ring; vec3 walk; int mapSlot, host; vec4 dust, dustAt[8], dustIs[8], dustGo[8];   // Mars: pył poza burzami, pył nad kamerą, liczba burz, wiatr m/s; środki burz; promień m i grubość optyczna
       // world: 0 Ziemia, 1 Księżyc; other: środek drugiego ciała względem kamery i jego osie; plot: lądowiska (ściana, x, y, najniższy punkt)
    
     Box box[8]; Quad quad[24];
@@ -32,9 +33,10 @@ bool giant() { return U.world == 3 || U.world == 9; }   // Jowisz albo Saturn
 float grain(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }   // równomierny szum po pikselach; grainNow: co klatkę inny
 float grainNow(vec2 p) { return grain(p + 5.588238 * float(U.frame & 63)); }
 float lut(float x, float n) { return (clamp(x, 0., 1.) * (n - 1.) + .5) / n; }
+#include "veil.glsl"
 // Światło Słońca docierające na wysokość h przy cosinusie kąta od zenitu mu.
 vec3 sunlight(float h, float mu) {
-    if (U.air == 0) return vec3(mu > 0. ? 1. : 0.);
+    if (U.air == 0) return vec3(mu > 0. && !veiled() ? 1. : 0.);
     float r = U.R + h, c = -sqrt(max(0., h * (h + 2. * U.R))) / r, vis = smoothstep(-.005, .005, mu - c);
     if (vis == 0.) return vec3(0);
     mu = max(mu, c);
@@ -43,7 +45,7 @@ vec3 sunlight(float h, float mu) {
     return vis * textureLod(tex[T_SUN], vec2(lut((d - lo) / (rho + H - lo), 256.), lut(rho / H, 64.)), 0.).rgb;
 }
 vec3 skylight(float h, float mu) { // światło całego nieba na poziomej powierzchni; wyżej nieba jest mniej
-    if (U.air == 0) return vec3(0);
+    if (veiled()) return veilDown(h - veilZero(), mu); if (U.air == 0) return vec3(0);
     return textureLod(tex[T_SKY], vec2(lut(mu * .5 + .5, 128.), .5), 0.).rgb * exp(-h / (U.world == 2 ? 40e3 : 9e3));
 }
 // Powietrze wzdłuż promienia do odległości end (ujemna: do końca atmosfery). Zwraca dodane światło, T: ile przechodzi.

@@ -4,7 +4,7 @@
 #include "common.glsl"
 #include "ground.glsl"
 #include "jupiterlight.glsl"
-layout(set=0, binding=50) uniform sampler2D bodies[13];   // 4 Io: barwa i żar lawy, 5 Europa: jasność i rdzawy nalot soli
+layout(set=0, binding=50) uniform sampler2D bodies[BODIES];   // 4 Io: barwa i żar lawy, 5 Europa: jasność i rdzawy nalot soli
 layout(location=0) in vec3 vPos; layout(location=1) in vec2 vLocal;
 layout(location=2) in vec3 vTu; layout(location=3) in vec3 vTv; layout(location=4) flat in uint vPatch;
 layout(location=0) out vec4 outColor; layout(location=1) out vec2 outDist; layout(location=2) out vec4 outDirect; layout(location=3) out vec4 outAmb;
@@ -54,6 +54,18 @@ void main() {
         albedo = mix(albedo, pure, n2); albedo = mix(albedo, vec3(.80, .70, .60), max(e.mount, 0.) * .55 * (1. - n2)); gloss = max(.05 * n2 * smoothstep(.0, .5, blot), wet * .9);
     } else if (U.world == 12) {   // Charon: szary lód wodny z amoniakiem, na biegunie czerwony od metanu z Plutona
         vec4 m = textureLod(bodies[12], uv, max(log2(px * 8192. / (4. * M)) + .1, 0.)); albedo = m.rgb * (1. + .20 * rag + grain); albedo = mix(albedo, vec3(.56, .56, .55), clamp(.55 * smoothstep(.12, .38, steep) + .35 * m.a * smoothstep(-.2, .6, rag) + .35 * e.rel * smoothstep(.6, .95, e.rel), 0., .8)); gloss = .02 * m.a;
+    } else if (U.world == 13) {   // Merkury: ciemny, brunatnoszary pył; niebieskawe zagłębienia (hollows), z których ulatniają się lotne związki
+        vec4 m = textureLod(bodies[13], uv, max(log2(px * 8192. / (4. * M)) + .1, 0.)); albedo = m.rgb * .82 * (1. + .20 * rag + grain); albedo = mix(albedo, vec3(.42, .46, .50), .55 * m.a * smoothstep(-.2, .6, rag)); albedo = mix(albedo, albedo * 1.7, .45 * e.rel * smoothstep(.6, .95, e.rel) + .25 * smoothstep(.15, .45, steep));
+    } else if (U.world == 14) {   // Ceres: ciemna glina, a w Occatorze biały węglan sodu z wyschniętej solanki
+        vec4 m = textureLod(bodies[14], uv, max(log2(px * 8192. / (4. * M)) + .1, 0.)); albedo = m.rgb * .95 * (1. + .20 * rag + grain); float salt = clamp(m.a + .55 * rag * (1. - abs(2. * m.a - 1.)), 0., 1.); albedo = mix(albedo, vec3(.80, .79, .76) * (1. + .10 * rag + grain * .6), mix(smoothstep(.22, .75, salt), m.a, smoothstep(800., 5000., px))); albedo = mix(albedo, albedo * 1.5, .4 * e.rel * smoothstep(.6, .95, e.rel));
+    } else if (U.world == 15) {   // Enceladus: świeży śnieg z gejzerów, w szczelinach błękitny, gruboziarnisty lód
+        vec2 m = textureLod(bodies[15], uv, max(log2(px * 8192. / (4. * M)) + .1, 0.)).rg; float blue = clamp(m.y + .4 * rag * (1. - abs(2. * m.y - 1.)), 0., 1.); albedo = vec3(.90, .915, .93) * (.35 + .65 * m.x) * (1. + .07 * rag + grain * .6); albedo = mix(albedo, vec3(.42, .66, .78) * (1. + .10 * rag), .75 * smoothstep(.15, .8, blue)); albedo = mix(albedo, vec3(.62, .76, .85), .45 * smoothstep(.18, .5, steep)); gloss = .05 * smoothstep(-.1, .5, blot);
+    } else if (U.world == 16) {   // Wenus: ciemny bazalt w płytach, jak na zdjęciach Wenery; radar mówi, gdzie jest szorstko, a na szczytach osiada metaliczny szron
+        vec2 m = textureLod(bodies[16], uv, max(log2(px * 8192. / (4. * M)) + .1, 0.)).rg; float crack = 0.; for (uint k = 21u; k <= 24u; k++) { float w = 1. - smoothstep(.010, .045, px * float(1u << k) / M); if (w > 0.) crack = max(crack, plates(toLevel(s, k)) * w * smoothstep(-.6, .2, noise(toLevel(s, k - 3u)).x)); }
+        albedo = mix(vec3(.085, .078, .072), vec3(.20, .185, .17), m.x) * (1. + .30 * rag + grain * 1.4) * (1. - .55 * crack); albedo = mix(albedo, vec3(.46, .44, .40), .8 * smoothstep(.3, .8, m.y + .4 * rag * (1. - abs(2. * m.y - 1.))));
+    } else if (U.world == 17) {   // Tytan: lodowe otoczaki i ląd pokryte organicznym osadem, ciemne wydmy, jeziora ciekłego metanu
+        vec4 m = textureLod(bodies[17], uv, max(log2(px * 8192. / (4. * M)) + .1, 0.)); float l = m.r * m.r, lake = smoothstep(1996., 1986., e.h); albedo = mix(vec3(.10, .066, .040), vec3(.42, .31, .19), clamp(l * 1.35, 0., 1.)) * (1. + .22 * rag + grain * 1.2); albedo = mix(albedo, vec3(.060, .042, .030) * (1. + .2 * rag), .75 * max(e.mount, m.b * m.b * .8)); albedo *= 1. - .45 * smoothstep(2060., 2000., e.h) * (1. - lake);   // wilgotny, ciemny brzeg
+        albedo = mix(albedo, vec3(.006, .005, .004), lake); if (lake > 0.) { vec3 r2 = reflect(-v, normalize(mix(n, up, .97))); float F = .02 + .98 * pow(1. - max(dot(up, v), 0.), 5.); glow += lake * F * veilGlow(500., dot(up, U.sun), vec3(r2.xy, dot(r2, up))) * 1.15; }
     } else if (U.world == 7) {   // Kallisto: lód przykryty ciemnym pyłem, który zsunął się z iglic i grani
         vec2 m = textureLod(bodies[7], uv, max(log2(px * 8192. / (4. * M)) + .2, 0.)).rg; vec3 dust = vec3(.42, .365, .30) * m.x * (1. + .24 * rag + grain * 1.2), pure = mix(vec3(.62, .595, .56), vec3(.55, .59, .63), smoothstep(.15, .6, steep)) * (1. + .14 * rag + grain);
         float bare2 = clamp(max(e.mount * (.25 + .75 * smoothstep(-.45, .55, rag * 1.4 + .35 * steep)), smoothstep(.09, .34, steep) * .75) + .55 * m.y * smoothstep(-.3, .6, rag) + .30 * e.rel, 0., .92); albedo = mix(dust * (1. - .25 * smoothstep(.02, .0, steep)), pure, bare2);
@@ -73,5 +85,6 @@ void main() {
         vec3 m = normalize(mix(n, up, .75)), h = normalize(v + U.sun); float z = max(dot(m, h), 0.), a2 = (io ? 1. : 6.) * mix(.0025, .012, smoothstep(5., 400., px)), D = a2 / (PI * pow(z * z * (a2 - 1.) + 1., 2.)), F = .05 + .95 * pow(1. - max(dot(v, h), 0.), 5.); shine += min(D * F / (4. * max(dot(m, v), .06)) * PI, 60.) * gloss * (.75 + .5 * blot); }
     vec3 fill = vec3(.0045, .0043, .0040) * smoothstep(-.05, .3, dot(up, U.sun)) * U.sunSeen + vec3(.00004, .00005, .00007) + NIGHT * .3;
     if (U.world > 5) fill += .5 * dot(albedo, vec3(.33)) * max(dot(up, U.sun), 0.) * (.25 + .75 * smoothstep(1., .3, dot(n, up))) * U.sunSeen / PI * .45;   // światło odbite od sąsiednich stoków i gruntu
+    if (veiled()) { vec3 day2 = veilDown(e.h - veilZero(), dot(up, U.sun)); outDirect = vec4(0); outAmb = vec4(albedo * day2 * (.22 + .78 * pow(max(dot(n, normalize(up + .55 * (U.sun - up * dot(U.sun, up)))), 0.) * 1.1, 2.5)) / PI, 1); outColor = vec4(glow, 1); outDist = vec2(dist, 1); return; }   // pod grubą atmosferą nie ma cieni, światło idzie z całego nieba
     outDirect = vec4((albedo * rough * surge + shine * mu0) * shadow * day * U.sunSeen / PI, 0); outAmb = vec4(albedo * (fill * (.6 + .4 * dot(n, up)) + jupiterLight(n, up)), 1); outColor = vec4(glow, 1); outDist = vec2(dist, 1);
 }

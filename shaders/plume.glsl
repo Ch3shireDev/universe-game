@@ -22,3 +22,16 @@ vec4 plumes(vec3 d, int world, vec3 C, float R, vec3 X, vec3 Y, vec3 Z, float mo
     }
     return sum;
 }
+// Enceladus: kurtyny lodowego pyłu z czterech szczelin przy biegunie południowym (tygrysie pasy). Środki szczelin i ich kierunek na płaszczyźnie bieguna jak w tools/fetch_planets.py, w metrach. Gęstość podkręcona, wysokość prawdziwa: widać je na setki km.
+const vec2 STRIPE[4] = vec2[](vec2(11320., 39820.), vec2(-8640., 10495.), vec2(-33280., -15885.), vec2(-46670., -42670.)); const vec2 SALONG = vec2(.808, -.589);
+vec4 curtains(vec3 d, vec3 C, float R, vec3 X, vec3 Y, vec3 Z, float most) {
+    vec3 B = C - Z * (R + 60e3); const float RAD = 330e3; float b = dot(B, d), disc = RAD * RAD - dot(B, B) + b * b; if (disc <= 0.) return vec4(0, 0, 0, 1); disc = sqrt(disc); float t0 = max(b - disc, 0.), t1 = min(b + disc, most); { float q = dot(C, C) - dot(C, d) * dot(C, d), c = dot(C, d); if (q < R * R && c > 0. && dot(C, C) > R * R) t1 = min(t1, c - sqrt(R * R - q)); } if (t1 <= t0) return vec4(0, 0, 0, 1);
+    vec3 sum = vec3(0); float T = 1., c = dot(d, U.sun), ph = .03 + .50 * pow(max(.5 + .5 * c, 0.), 9.) + .05 * pow(max(.5 + .5 * c, 0.), 2.), t = t0; const int N = 72;
+    for (int i = 0; i < N; i++) {   // blisko gruntu krótsze kroki: kurtyna ma tam ledwie kilometr
+        float x = (float(i) + .5) / float(N), ds; { float mid = clamp(b, t0, t1), y = x * 2. - 1., k = y * y * y; t = y < 0. ? mid + k * (mid - t0) : mid + k * (t1 - mid); ds = 6. * y * y / float(N) * (y < 0. ? mid - t0 : t1 - mid) + 1.; }
+        vec3 p = d * t - C; float z = length(p) - R; if (z < 0. || dot(p, Z) > 0.) continue; vec2 q = vec2(dot(p, X), dot(p, Y)) * (R / (R + z)); float n = 0.;
+        for (int k = 0; k < 4; k++) { vec2 v = q - STRIPE[k]; float u = dot(v, SALONG), w = dot(v, vec2(-SALONG.y, SALONG.x)), wide = 900. + z * .16; w += 2600. * sin(u / 17e3 + float(k) * 2.); float jets = .25 + 1.5 * pow(.5 + .5 * sin(u / 5.2e3 + 2.3 * sin(u / 13e3 + float(k) * 4.) + .15 * sin(U.wind * .4 + float(k))), 5.) * (.4 + .6 * sin(u / 31e3 + float(k) * 3.) * sin(u / 31e3 + float(k) * 3.));
+            n += exp(-w * w / (wide * wide)) * smoothstep(82e3, 52e3, abs(u)) * jets * 900. / wide * (.55 + .9 * pow(.5 + .5 * sin(u / 1.35e3 + 3. * sin(u / 4.7e3)), 3.) * exp(-z / 30e3)); }
+        n *= exp(-z / 75e3); vec3 o = p; float along = dot(o, U.sun), sun = along > 0. ? 1. : smoothstep(-4e3, 9e3, length(o - U.sun * along) - R), st = exp(-n * ds * 1.1e-4); sum += T * (1. - st) * sun * ph * vec3(.88, .95, 1.); T *= st; }
+    return vec4(sum * U.sunSeen, T);
+}

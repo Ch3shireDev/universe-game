@@ -32,7 +32,10 @@ struct Planet {
 
     bool gas() const { return squash > 0; }                                // brak gruntu: gazowy olbrzym albo Słońce
     bool star() const { return id == 8; }
-    bool moonlet() const { return id > 3 && terrain && id != 9; }                 // księżyc olbrzyma: zwrócony do niego jedną stroną, patrz hostOf
+    bool moonlet() const { return hostId(id) >= 0; }                       // zwrócony do swojej planety jedną stroną, patrz hostOf
+    bool veiled() const { return id == 16 || id == 17; }                   // grunt pod grubą atmosferą, rysuje ją veil.glsl
+    bool ashore() const { return id > 3 && terrain; }                      // jest po czym chodzić, a nie jest to Ziemia, Księżyc ani Mars
+    static constexpr int hostId(int id) { return id >= 4 && id <= 7 ? 3 : id == 10 || id == 15 || id == 17 ? 9 : id == 11 ? 12 : id == 12 ? 11 : id == 20 ? 19 : -1; }
     bool open() const { return terrain || gas(); }                         // czy jest po czym albo w czym latać
     double level(dvec3 p) const { if (!gas()) return radius; const double s = p.z / length(p); return radius / std::sqrt(1 + (squash * squash - 1) * s * s); } // promień poziomu zero w tym kierunku
 
@@ -66,11 +69,19 @@ inline Planet IAPETUS{"Japet", 734'500.0 - 12000, nullptr, nullptr, .223, 10, 12
 // Pluton i Charon, z prawdziwych pomiarów sondy New Horizons. Oba są zwrócone do siebie zawsze tą samą stroną.
 inline Planet PLUTO{"Pluton", 1'188'300.0 - 6000, nullptr, nullptr, .620, 11, 6000};
 inline Planet CHARON{"Charon", 606'000.0 - 15000, nullptr, nullptr, .288, 12, 15000};
-inline const Planet& hostOf(const Planet& p) { return p.id == 10 ? SATURN : p.id == 11 ? CHARON : p.id == 12 ? PLUTO : JUPITER; }  // olbrzym, wokół którego krąży księżyc
-inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN, &SATURN, &IAPETUS, &PLUTO, &CHARON}; inline constexpr int WORLD_COUNT = 13;  // kolejność jak w U.world
+// Zmierzone wysokości Merkurego (MESSENGER) i Ceres (Dawn); kształt Enceladusa jest odtworzony ze zdjęć (tools/fetch_planets.py).
+inline Planet MERCURY{"Merkury", 2'439'400.0 - 6000, nullptr, nullptr, 3.70, 13, 6000};
+inline Planet CERES{"Ceres", 470'000.0 - 9000, nullptr, nullptr, .284, 14, 9000};
+inline Planet ENCELADUS{"Enceladus", 252'100.0 - 3000, nullptr, nullptr, .113, 15, 3000};
+// Wenus: wysokości z radaru sondy Magellan. Tytan: odtworzone ze zdjęć i spisu nazw; metanowe jeziora leżą 500 m pod umownym zerem.
+inline Planet VENUS{"Wenus", 6'051'000.0 - 4000, nullptr, &VENUS_AIR, 8.87, 16, 4000};
+inline Planet TITAN{"Tytan", 2'574'700.0 - 2500, nullptr, &TITAN_AIR, 1.352, 17, 2500};
+inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN, &SATURN, &IAPETUS, &PLUTO, &CHARON, &MERCURY, &CERES, &ENCELADUS, &VENUS, &TITAN}; inline constexpr int WORLD_COUNT = 18;  // kolejność jak w U.world
 static_assert(std::size(WORLDS) == WORLD_COUNT);
+inline const Planet& hostOf(const Planet& p) { return *WORLDS[std::max(Planet::hostId(p.id), 0)]; } // planeta, wokół której krąży księżyc; pytaj tylko, gdy moonlet()
 inline const Planet* HERE = &EARTH;                    // świat, w którego układzie jest kamera; zmienia go settle() z voyage.hpp
-inline double reachOf(const Planet& p) { return p.id == 1 ? 6e7 : p.id == 2 ? 5e8 : p.id == 3 ? 6e9 : p.id == 4 ? 2.5e7 : p.id == 5 ? 4e7 : p.id == 6 ? 6e7 : p.id == 7 ? 7e7 : p.id == 8 ? 2.5e10 : p.id == 9 ? 6e9 : p.id == 10 ? 3e7 : p.id == 11 ? 2e8 : p.id == 12 ? 6e6 : 1e30; } // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
+inline double reachOf(const Planet& p) { // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
+    static constexpr double R[]{1e30, 6e7, 5e8, 6e9, 2.5e7, 4e7, 6e7, 7e7, 2.5e10, 6e9, 3e7, 2e8, 6e6, 1.1e8, 3e7, 6e6, 6e8, 8e7}; static_assert(std::size(R) == WORLD_COUNT); return R[p.id]; }
 
 // Gaz w tym miejscu, tempo spadania, pole ochronne i bieg czasu: Jowisz albo Słońce. h: Planet::column.
 inline GasPoint gasAt(const Planet& e, double h) { return e.star() ? sunAt(h) : e.id == 9 ? saturnAt(h) : joveAt(h); }
@@ -173,6 +184,37 @@ inline Placeholder PLACEHOLDERS[] = {
     {&IAPETUS, "Grań równikowa", -2.1, -118, 9000, -1, 1, {}, -4, 62},
     {&IAPETUS, "Granica bieli i czerni", 27, -5, 2.2e4, -1, 1, {}, -16, 250},
     {&IAPETUS, "Krater Turgis", 5, -28.4, 1.6e4, -1, 1, {}, -7, 0},
+    {&MERCURY, "Merkury, cała tarcza", 12, 0, 8.5e6, -1, 1, {}, -88, 0},
+    {&MERCURY, "Basen Caloris z wysoka", 18, 162, 9e5, -1, 1, {}, -50, 0},
+    {&MERCURY, "Pająk w kraterze Apollodorus", 28.6, 163.3, 7e4, -1, 1, {}, -36, 0},
+    {&MERCURY, "Urwisko Enterprise, planeta się kurczy", -36.75, 77.2, 1.0e4, -1, 1, {}, -12, 263},
+    {&MERCURY, "Krater Kuiper i jego promienie", -14.2, 328.7, 9e4, -1, 1, {}, -32, 0},
+    {&MERCURY, "Lód w wiecznym cieniu, Prokofjew", 84.4, 62, 1.6e4, -1, 1, {}, -14, 0},
+    {&MERCURY, "Wielkie Słońce nad równiną", 6, 125, 1.8, -1, 1, {}, 8, 88},
+    {&CERES, "Ceres, cała tarcza", 10, 240, 1.7e6, -1, 1, {}, -88, 0},
+    {&CERES, "Krater Occator, białe sole", 17.2, 239.6, 3e4, -1, 1, {}, -34, 0},
+    {&CERES, "Cerealia Facula z bliska", 19.3, 239.35, 900, -1, 1, {}, -9, 32},
+    {&CERES, "Ahuna Mons, wulkan z solanki", -7.9, 316.4, 3200, -1, 1, {}, -4, 184},
+    {&CERES, "Krater Haulani", 3.4, 10.8, 9000, -1, 1, {}, -15, 0},
+    {&ENCELADUS, "Enceladus, cała tarcza", -25, 40, 9.5e5, -1, 1, {}, -88, 0},
+    {&ENCELADUS, "Gejzery pod słońce", -52, 0, 3.2e4, -1, 1, {}, 2, 180},
+    {&ENCELADUS, "Tygrysie pasy z wysoka", -72, 100, 6e4, -1, 1, {}, -34, 190},
+    {&ENCELADUS, "Nad szczeliną Damascus", -79.6, 72, 1300, -1, 1, {}, -7, 205},
+    {&ENCELADUS, "Saturn nad śniegiem", 6, 52, 300, -1, 1, {}, 16, 264},
+    {&VENUS, "Wenus, cała tarcza", 10, 0, 1.6e7, -1, 1, {}, -88, 0},
+    {&VENUS, "Nad oceanem chmur", 12, 40, 7.6e4, -1, 1, {}, -7, 90},
+    {&VENUS, "Między piętrami chmur, 55 km", 12, 40, 5.55e4, -1, 1, {}, 2, 90},
+    {&VENUS, "Góry Maxwella, 11 km", 63.6, 2.4, 1500, -1, 1, {}, 3, 12},
+    {&VENUS, "Wulkan Maat Mons, 8 km", -0.2, 194.5, 1500, -1, 1, {}, 3, 10},
+    {&VENUS, "Miejsce lądowania Wenery 13", -7.5, 303, 1.8, -1, 1, {}, -14, 40},
+    {&VENUS, "Kanion Diana", -16.2, 154.5, 2500, -1, 1, {}, -7, 15},
+    {&TITAN, "Tytan, cała tarcza", 15, 0, 8.5e6, -1, 1, {}, -88, 0},
+    {&TITAN, "Mgła Tytana pod słońce", -20, 0, 3.2e6, -1, 1, {}, -88, 0},
+    {&TITAN, "Brzeg Morza Krakena", 63.95, 33.05, 900, -1, 1, {}, -6, 315},
+    {&TITAN, "Morze Ligeia, metan jak lustro", 78.45, 137.3, 500, -1, 1, {}, -6, 45},
+    {&TITAN, "Wydmy Shangri-La", -8, 195, 700, -1, 1, {}, -8, 80},
+    {&TITAN, "Miejsce lądowania Huygensa", -10.3, 167.7, 1.8, -1, 1, {}, -9, 60},
+    {&TITAN, "Krater Selk, cel sondy Dragonfly", 5.6, 161, 9000, -1, 1, {}, -14, 0},
     {&IAPETUS, "Oko Japeta", 0, 0, 260, -1, 1, {}, 5, 0},   // miejsce wpisuje aimMonolith
     // Pluton: Słońce stoi teraz 60 stopni nad równikiem, więc na północy trwa dzień polarny, a na południu noc.
     {&PLUTO, "Pluton, cała tarcza", 28, 175, 3.4e6, -1, 1, {}, -88, 0},
