@@ -115,7 +115,7 @@ void main() { vBits = 0u;
     }
     if (none) { gl_Position = vec4(0, 0, 0, 1); return; }
     vec3 p = base + A * l.x + B * l.y + up * l.z; vIn = l; vPos = vFlat = p; vUv = uv; vKind = kind >= 12u ? kind + 100u : kind; vSeed = t.seed; vShape = vec4(t.size.z, t.size.z, 1., H);
-    if (SHADOW == 1u) { gl_Position = vec4((dot(p, U.lightX) - U.lightOff.x) / U.lightSpan, (dot(p, U.lightY) - U.lightOff.y) / U.lightSpan, dot(p, U.sun) / 1200. + .5, 1); return; }
+    if (SHADOW == 1u) { gl_Position = sunMap(p); return; }
     float mu = dot(normalize(p + vec3(0, 0, U.R + U.h)), U.sun); H = max(H, 0.);
     vSun = sunlight(H, mu) * smoothstep(-.02, .05, mu + .02); vSky = skylight(H, mu) + NIGHT;
     gl_Position = vec4(dot(p, U.right) / U.tx, -dot(p, U.up) / U.ty, .1, dot(p, U.fwd));

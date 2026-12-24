@@ -12,6 +12,6 @@ layout(location=0) out vec3 vPos; layout(location=1) out vec3 vNormal; layout(lo
 void main() {
     Car c = cars[gl_InstanceIndex]; Part a = parts[gl_VertexIndex]; vec3 N = normalize(vec3(c.lean, 1.)), F = normalize(vec3(c.ax, -dot(c.ax, c.lean))), S = cross(N, F), q = a.p * vec3(c.size.x, c.size.x, c.size.y); vec3 m = vec3(bitfieldExtract(int(a.normal), 0, 8), bitfieldExtract(int(a.normal), 8, 8), bitfieldExtract(int(a.normal), 16, 8)) / 127.;
     vPos = c.pos + F * q.x + S * q.y + N * q.z; vNormal = F * m.x + S * m.y + N * m.z; vUv = a.uv; vId = uvec3(c.kind & 255u, a.normal >> 24, c.seed); vIn = q; if (c.kind >= 256u) vId.z |= 0x80000000u; else vId.z &= 0x7FFFFFFFu;
-    if (SHADOW == 1u) { gl_Position = vec4((dot(vPos, U.lightX) - U.lightOff.x) / U.lightSpan, (dot(vPos, U.lightY) - U.lightOff.y) / U.lightSpan, dot(vPos, U.sun) / 1200. + .5, 1); return; }
+    if (SHADOW == 1u) { gl_Position = sunMap(vPos); return; }
     float h = max(vPos.z + U.h, 0.), mu = U.sun.z; vSun = sunlight(h, mu) * smoothstep(-.02, .05, mu + .02); vSky = skylight(h, mu) + NIGHT; gl_Position = vec4(dot(vPos, U.right) / U.tx, -dot(vPos, U.up) / U.ty, .1, dot(vPos, U.fwd));
 }

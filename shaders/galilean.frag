@@ -14,7 +14,7 @@ float plates(Spot c) {
     return smoothstep(.055, .008, b - a);
 }
 void main() {
-    Patch q = patches[vPatch]; Spot s = Spot(q.face, q.level + 6u, q.x, q.y, vLocal.x, vLocal.y); float dist = length(vPos); vec3 v = -vPos / dist, up = normalize(vPos + vec3(0, 0, U.R + U.h)); bool io = U.world == 4; float M = io ? IO_M : U.world == 5 ? EUROPA_M : U.world == 6 ? GANYMEDE_M : U.world == 10 ? IAPETUS_M : U.world == 11 ? PLUTO_M : U.world == 12 ? CHARON_M : CALLISTO_M;
+    Patch q = patches[vPatch]; Spot s = Spot(q.face, q.level + 6u, q.x, q.y, vLocal.x, vLocal.y); float dist = length(vPos); vec3 v = -vPos / dist, up = normalize(vPos + vec3(0, 0, U.R + U.h)); bool io = U.world == 4; float M = faceLong();
     float px = dist * 2. * U.ty / float(U.res.y) / sqrt(max(dot(v, up), .04)); Ground e = terrain(s, px * 1.3); vec3 n = normalize(cross(vTu + up * e.dx, vTv + up * e.dy)); if (dot(n, up) < 0.) n = -n;
     vec3 d = vec3(dot(up, U.axis[0]), dot(up, U.axis[1]), dot(up, U.axis[2])); vec2 uv = vec2(atan(d.y, d.x) / (2. * PI) + .5, .5 - asin(clamp(d.z, -1., 1.)) / PI);
     float steep = 1. - dot(n, up), grain = 0., blot = 0.; vec2 bump = vec2(0); vec3 albedo, glow = vec3(0); float gloss = 0., shore = 0.;

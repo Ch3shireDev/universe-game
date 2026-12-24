@@ -54,9 +54,9 @@ void main() {
     float D = U.R + U.h, b = D * d.z, q2 = D * D * dot(d.xy, d.xy), rt = U.R + TOP, rb = U.R + BOTTOM;
     vec4 sum = vec4(0, 0, 0, 1); float far = 0., weight = 0.; vec3 T;
     float c = dot(d, U.sun), disc = rt * rt - q2, pix = 2. * U.ty / float(U.res.y) * 2.;
-    float jitter = fract(52.9829189 * fract(dot(vec2(g) + 5.588238 * float(U.frame & 63), vec2(.06711056, .00583715))));
+    float jitter = grainNow(vec2(g));
     if (U.world == 8) { float t; vec3 l = U.h > 0. ? solFire(d, jitter, t) : solDeep(d, jitter, t); imageStore(rawI, g, vec4(l, U.h > 0. ? 1. : 0.)); imageStore(farI, g, vec4(t)); return; }
-    if (U.world == 3 || U.world == 9) {
+    if (giant()) {
         if (U.sense > 0.) {   // szyba ciemnieje jak maska spawalnicza, a w jej miejsce wchodzi obraz z czujników
             float ts = 1e5, tg = 1e5; vec3 thru, c = joveSense(d, jitter, ts) * smoothstep(.35, 1., U.sense); if (U.sense < 1.) c += joveGlow(d, jitter, thru, tg) * pow(max(1. - U.sense * 1.8, 0.), 2.);
             imageStore(rawI, g, vec4(c, 0)); imageStore(farI, g, vec4(mix(tg, ts, step(.4, U.sense)) / GK)); return; }

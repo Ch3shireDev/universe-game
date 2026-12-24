@@ -15,7 +15,7 @@ void main() {
     vec4 q = vec4(v.p, 1); vec3 p = vec3(dot(r0, q), dot(r1, q), dot(r2, q)) * t.size, m = vec3(v.normal & 255u, (v.normal >> 8) & 255u, (v.normal >> 16) & 255u) / 127.5 - 1., n = vec3(dot(r0.xyz, m), dot(r1.xyz, m), dot(r2.xyz, m)), F = vec3(t.ax, 0), R = vec3(t.ax.y, -t.ax.x, 0);
     vPos = t.pos + R * p.x + F * p.y + vec3(0, 0, p.z); vNormal = R * n.x + F * n.y + vec3(0, 0, n.z); vUv = vec2(v.uv & 65535u, v.uv >> 16) / 65535.; vMat = v.normal >> 24; vSeed = t.seed; vKind = t.kind & 255u;
     if ((vMat == 3u && (t.kind & 256u) == 0u) || (vMat == 4u && (t.kind & 512u) == 0u)) { gl_Position = vec4(0, 0, -1, 1); return; }
-    if (SHADOW == 1u) { gl_Position = vec4((dot(vPos, U.lightX) - U.lightOff.x) / U.lightSpan, (dot(vPos, U.lightY) - U.lightOff.y) / U.lightSpan, dot(vPos, U.sun) / 1200. + .5, 1); return; }
+    if (SHADOW == 1u) { gl_Position = sunMap(vPos); return; }
     float hh = max(vPos.z + U.h, 0.), mu = U.sun.z; vSun = sunlight(hh, mu) * smoothstep(-.02, .05, mu + .02); vSky = skylight(hh, mu) + NIGHT; vAo = mix(.62, 1., smoothstep(.0, .9, p.z));
     gl_Position = vec4(dot(vPos, U.right) / U.tx, -dot(vPos, U.up) / U.ty, .1, dot(vPos, U.fwd));
 }

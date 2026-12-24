@@ -116,6 +116,7 @@ Pit pits(Spot q) {
     return Pit(h, dx, dy, young);
 }
 const float MOON_M = 2714179.0, MARS_M = 5310074.0, IO_M = 2855062.0, EUROPA_M = 2448551.0, GANYMEDE_M = 4132922.0, CALLISTO_M = 3781378.0, IAPETUS_M = 1134900.0, PLUTO_M = 1857153.0, CHARON_M = 928341.0;   // długość ściany sześcianu na innych światach
+float faceLong() { return WORLD == 2 ? MARS_M : WORLD == 4 ? IO_M : WORLD == 5 ? EUROPA_M : WORLD == 6 ? GANYMEDE_M : WORLD == 7 ? CALLISTO_M : WORLD == 10 ? IAPETUS_M : WORLD == 11 ? PLUTO_M : WORLD == 12 ? CHARON_M : MOON_M; }
 // h: wysokość nad morzem (m); dx, dy: pochodne na całą ścianę; rel: ok. -1 w żlebie, ok. 1 na grani; mount: 0 równina, 1 góry.
 // Kallisto: lodowe iglice wysokie na 50-100 m, które sfotografował Galileo. Ciemny pył zsuwa się z nich i zbiera u stóp. young: 1 na iglicy.
 Pit spires(Spot s, float finest) {
@@ -159,17 +160,19 @@ Pit plutoIce(Spot s, float finest, float soft, float field) {
         vec3 e = noise(p); float m = sqrt(e.x * e.x + 0.0025), top = 1.0 - 1.9 * m, up = (k == 10u ? 420.0 : k == 11u ? 170.0 : k == 12u ? 60.0 : 22.0) * w, f = -1.9 * e.x / m * up; h += top * up; float full = float(1u << k); dx += f * (e.y * full * 0.125 + e.z * 0.9 * bend.y * full * 0.5); dy += f * (e.z * full + e.z * 0.9 * bend.z * full * 0.5); edge = max(edge, step01(0.55, 0.95, top) * w * (k == 10u ? 1.0 : 0.6)); }
     return Pit(h, dx, dy, edge);
 }
+// Ostre żebra skał zamiast kopców. e: szum z pochodnymi, ridge: 0 kopce, 1 same żebra.
+vec3 jagged(vec3 e, float ridge) { float m = sqrt(e.x * e.x + 0.02), f = -2.0 * e.x / m; return vec3(e.x * (1.0 - ridge) + (1.0 - 3.2 * m) * ridge * 0.7, e.y * (1.0 - ridge + f * 1.12 * ridge), e.z * (1.0 - ridge + f * 1.12 * ridge)); }
 struct Ground { float h; float dx; float dy; float rel; float mount; };
 // Światy bez roślin i wody: mapa, na niej dokładne kwadraty, a niżej drobne kratery i nierówności, których żadna mapa nie widzi.
 Ground bareGround(Spot s, Relief r, float finest) {
-    bool mars = WORLD == 2; float M = mars ? MARS_M : WORLD == 6 ? GANYMEDE_M : WORLD == 7 ? CALLISTO_M : WORLD == 10 ? IAPETUS_M : WORLD == 11 ? PLUTO_M : WORLD == 12 ? CHARON_M : MOON_M, spike = 0.0, h = r.h, gx = r.dx * 4096.0, gy = r.dy * 4096.0, bright = 0.0, cell = M / 2048.0, w1 = 0.0, w2 = 0.0, c1 = 1.0, c2 = 1.0; int n = plotCount();
+    bool mars = WORLD == 2; float M = faceLong(), spike = 0.0, h = r.h, gx = r.dx * 4096.0, gy = r.dy * 4096.0, bright = 0.0, cell = M / 2048.0, w1 = 0.0, w2 = 0.0, c1 = 1.0, c2 = 1.0; int n = plotCount();
     for (int i = 0; i < n; i++) { Plot p = plotAt(s, i); if (p.w <= 0.0) continue; h += (p.h - h) * p.w; gx += (p.dx - gx) * p.w; gy += (p.dy - gy) * p.w; w2 = w1; c2 = c1; w1 = p.w; c1 = M / float(1u << plotLevel(i)); }   // od zgrubnych do dokładnych
     float steep = sqrt(gx * gx + gy * gy) / M, rough = mars ? 0.008 + 0.10 * min(steep, 0.6) : 0.010 + 0.11 * min(r.slope * FACE_M / M, 0.5), ridge = mars ? step01(0.12, 0.40, steep) : 0.0;
     uint first = WORLD == 10 ? 9u : WORLD == 12 ? 10u : 11u, end = WORLD == 10 || WORLD == 12 ? 23u : WORLD == 11 ? 24u : 25u; if (WORLD == 10) cell *= 4.0; if (WORLD == 12) cell *= 2.0; float soft = 0.0, sharp2 = 0.0; if (WORLD == 11) { soft = nitrogen(s, r); if (soft <= 0.0) sharp2 = bladed(s); rough *= 1.0 - 0.85 * soft; }   // Japet jest mały, więc te same poziomy siatki to na nim drobniejsze kratery
     for (uint k = first; k <= end; k++, cell *= 0.5) {
         float w = step01(finest * 1.2, finest * 3.5, cell); if (w <= 0.0) break; if (cell > 3.0 * c1) w *= 1.0 - w1; if (cell > 3.0 * c2) w *= 1.0 - w2; if (k == first) w *= 0.5;   // skale, które zna mapa albo model, zostawiamy prawdzie
         if (w <= 0.0) continue; Spot q = toLevel(s, k); Pit c = Pit(0.0, 0.0, 0.0, 0.0); if (WORLD >= 10 ? k < 20u && soft + sharp2 < 0.5 : !mars || (k < 23u && ridge < 0.9)) c = pits(q); vec3 e = noise(q); float a = rough * (k > 17u ? 0.7 : 1.0), few = mars ? (1.0 - ridge) * (k < 17u ? 0.75 : 0.30) : 1.0;   // na Marsie małe kratery zasypał piasek
-        if (ridge > 0.0) { float m = sqrt(e.x * e.x + 0.02), f = -2.0 * e.x / m; e = vec3(e.x * (1.0 - ridge) + (1.0 - 3.2 * m) * ridge * 0.7, e.y * (1.0 - ridge + f * 1.12 * ridge), e.z * (1.0 - ridge + f * 1.12 * ridge)); }   // ściany kanionów: ostre żebra zamiast kopców
+        if (ridge > 0.0) e = jagged(e, ridge);   // ściany kanionów: ostre żebra zamiast kopców
         h += (c.h * few + e.x * a) * w * cell; gx += (c.dx * few + e.y * a) * w * M; gy += (c.dy * few + e.z * a) * w * M; bright = max(bright, c.young * few * w * (k < 20u ? 1.0 : 0.6));
     }
     if (WORLD == 6) { Pit g = furrows(s, finest); h += g.h; gx += g.dx; gy += g.dy; spike = g.young; }
@@ -193,7 +196,7 @@ Ground sulfurGround(Spot s, Relief r, float finest) {
     float h = r.h, gx = r.dx * 4096.0, gy = r.dy * 4096.0, steep = sqrt(gx * gx + gy * gy) / IO_M, ridge = step01(0.03, 0.15, steep); Pit isle = isles(s); h += isle.h; gx += isle.dx; gy += isle.dy; ridge = max(ridge, 0.7 * step01(5.0, 60.0, isle.h)); float rough = 0.006 + 0.05 * step01(5.0, 60.0, isle.h) + 0.42 * min(steep, 0.35), cell = IO_M / 2048.0;
     for (uint k = 11u; k <= 25u; k++, cell *= 0.5) {
         float w = step01(finest * 1.2, finest * 3.5, cell); if (w <= 0.0) break; vec3 e = noise(toLevel(s, k)); float a = rough * (k > 17u ? 0.75 : 1.0);
-        if (ridge > 0.0) { float m = sqrt(e.x * e.x + 0.02), f = -2.0 * e.x / m; e = vec3(e.x * (1.0 - ridge) + (1.0 - 3.2 * m) * ridge * 0.7, e.y * (1.0 - ridge + f * 1.12 * ridge), e.z * (1.0 - ridge + f * 1.12 * ridge)); }
+        if (ridge > 0.0) e = jagged(e, ridge);
         h += e.x * a * w * cell; gx += e.y * a * w * IO_M; gy += e.z * a * w * IO_M;
         if ((k == 12u || k == 14u || k == 16u) && ridge < 1.0) { float t = clamp((e.x + 0.12) / 0.34, 0.0, 1.0), up = (k == 12u ? 9.0 : k == 14u ? 3.0 : 0.8) * w * (1.0 - ridge) * step01(0.0, 0.5, noise(toLevel(s, k - 3u)).x), z = 6.0 * t * (1.0 - t) / 0.34 * up * float(1u << k); h += t * t * (3.0 - 2.0 * t) * up; gx += z * e.y; gy += z * e.z; }   // stopień na skraju potoku
     }

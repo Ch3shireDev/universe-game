@@ -25,6 +25,12 @@ const float PI = 3.14159265;
 vec3 straight(vec2 p) { vec2 n = p / vec2(U.res) * 2. - 1.; return normalize(U.fwd + U.right * (n.x * U.tx) - U.up * (n.y * U.ty)); }
 
 vec3 ray(vec2 p) { return straight(p - U.jitter); }
+// Miejsce na mapach cienia rysowanych od strony Słońca: bliskiej i dalekiej.
+vec4 sunMap(vec3 p) { return vec4((dot(p, U.lightX) - U.lightOff.x) / U.lightSpan, (dot(p, U.lightY) - U.lightOff.y) / U.lightSpan, dot(p, U.sun) / 1200. + .5, 1); }
+vec4 sunMapFar(vec3 p) { return vec4((dot(p, U.lightX) - U.farOff.x) / U.farSpan, (dot(p, U.lightY) - U.farOff.y) / U.farSpan, dot(p, U.sun) / 12000. + .5, 1); }
+bool giant() { return U.world == 3 || U.world == 9; }   // Jowisz albo Saturn
+float grain(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }   // równomierny szum po pikselach; grainNow: co klatkę inny
+float grainNow(vec2 p) { return grain(p + 5.588238 * float(U.frame & 63)); }
 float lut(float x, float n) { return (clamp(x, 0., 1.) * (n - 1.) + .5) / n; }
 // Światło Słońca docierające na wysokość h przy cosinusie kąta od zenitu mu.
 vec3 sunlight(float h, float mu) {

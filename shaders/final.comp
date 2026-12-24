@@ -103,7 +103,7 @@ void main() {
     bool body = U.look == 1, model = U.look == 2, plain = U.look == 3; vec2 v = plain ? vec2(0) : motion(q);
     // Matryca czyta obraz wiersz po wierszu, więc przy szybkim obrocie pion się pochyla.
     if (body) q -= v * n.y * .35;
-    float inferno = U.world == 3 || U.world == 9 ? smoothstep(-260e3, -400e3, U.world == 9 ? U.h * .5 : U.h) : 0., dark = clamp(log2(U.exposure / 7.) / 4., 0., 1.) * (1. - inferno);            // po ciemku migawka jest dłuższa
+    float inferno = giant() ? smoothstep(-260e3, -400e3, U.world == 9 ? U.h * .5 : U.h) : 0., dark = clamp(log2(U.exposure / 7.) / 4., 0., 1.) * (1. - inferno);            // po ciemku migawka jest dłuższa
     v *= model ? .4 : body ? mix(.35, .9, dark) : mix(.40, .75, dark);
     float fringe = plain ? 0. : body ? .0026 : model ? .0009 : .0007;  // różne barwy załamują się różnie
     // Szyba: zanim światło wejdzie do obiektywu, kropla przesuwa widok.
@@ -111,7 +111,7 @@ void main() {
     if (glass && U.visor.x > 0.) { water = waterGlass(gp, U.visor.x, U.visorRun); q = clamp(q + water.xy * float(U.outRes.y) * 1.6, vec2(1.), vec2(U.outRes) - 2.); if (water.z > .1) v = vec2(0); }
     vec4 h = pick(q); vec3 c = h.rgb; vec2 out2 = (q - vec2(U.outRes) * .5) * fringe * r2; float speed = length(v), hot = 0.;
     if (speed > 1.5) {
-        int N = clamp(int(speed * .5), 3, 9); float j = fract(52.9829189 * fract(dot(vec2(p), vec2(.06711056, .00583715)))); c = vec3(0);
+        int N = clamp(int(speed * .5), 3, 9); float j = grain(vec2(p)); c = vec3(0);
         for (int i = 0; i < N; i++) { float t = (float(i) + j) / float(N) - .5; vec2 s = q + v * t; c += vec3(pick(s + out2).r, pick(s).g, pick(s - out2).b); } c /= float(N);
     } else if (!plain) {
         if (r2 > .02) { c.r = pick(q + out2).r; c.b = pick(q - out2).b; }
@@ -158,6 +158,6 @@ void main() {
     if (body) {   // mała matryca: szybciej przepala światła, czernie są szarawe, barwy lekko zielonkawe
         c = agx(c * mix(2.5, 2.4, dark), mix(1.46, 2.05, inferno), mix(1.26, .70, dark)) * vec3(.995, 1.003, .99); c = c * .980 + vec3(.010, .014, .014);
     } else c = agx(c * (model ? 2.4 : plain ? 2.1 : 2.3), (plain ? 1.34 : 1.44) + .5 * inferno, model ? 1.50 : plain ? 1.20 : 1.28);
-    c += (fract(52.9829189 * fract(dot(vec2(p), vec2(.06711056, .00583715)))) - .5) / 255.;
+    c += (grain(vec2(p)) - .5) / 255.;
     imageStore(midI, p, vec4(c, 1));
 }
