@@ -1,5 +1,6 @@
 // Jowisz: barwa chmur z mapy Cassini, ruch pasów i wirów, szczegół drobniejszy niż mapa, spłaszczona bryła i powietrze nad chmurami.
 // Dołączaj po clouds.glsl (shapeT, turn) i po bodies[]. U.gas: (wysokość kamery)*(...) do równania elipsoidy, spłaszczenie, promień równikowy, faza ruchu chmur.
+const vec2 SPOT_SIZE = vec2(8.9, 5.4);   // półosie ściany w stopniach; te same w src/jupiter.hpp
 const vec2 SPOT = vec2(-49., -20.2);     // Wielka Czerwona Plama na mapie z grudnia 2000: długość wschodnia i szerokość
 const float FLOW_DAYS = 2.4;             // tyle trwa jedna faza przesuwania wzoru; dwie na zmianę, żeby nic się nie rozciągnęło w nitki
 // Prędkość wiatru wzdłuż równoleżnika, m/s na wschód: prądy strumieniowe na granicach pasów (przybliżenie pomiarów z sond).

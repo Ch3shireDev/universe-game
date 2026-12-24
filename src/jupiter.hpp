@@ -9,6 +9,11 @@ inline GasPoint joveAt(double height) { // height: m nad poziomem 1 bara, ujemna
     const double d = std::clamp(-height / 1000, JOVE.front().depth, JOVE.back().depth); size_t i = 1; while (i + 1 < JOVE.size() && JOVE[i].depth < d) i++; const GasPoint &a = JOVE[i - 1], &b = JOVE[i]; const double t = (d - a.depth) / (b.depth - a.depth);
     auto mix = [&](double x, double y) { return std::exp(std::log(x) * (1 - t) + std::log(y) * t); }; return {d, mix(a.bar, b.bar), mix(a.kelvin, b.kelvin), mix(a.density, b.density)};
 }
+// Wielka Czerwona Plama: metry od ściany wiru, ujemne w środku. lat, lon w stopniach; półosie i środek jak SPOT w gas.glsl.
+inline double spotRim(double lat, double lon) { const double x = std::remainder(lon + 49, 360.) * std::cos(20.2 * 3.14159265358979 / 180) / 8.9, y = (lat + 20.2) / 5.4, r = std::max(std::hypot(x, y), .02); return (r - 1) * 1.245e6 / std::max(std::hypot(x / 8.9, y / 5.4) / r, .02); }
+// Wiatr wokół Plamy, m/s: najsilniejszy tuż za ścianą (ok. 430 km/h), w samym środku prawie cisza. maw: siła ryku 0-1, h: wysokość nad 1 barem.
+inline double spotWind(double rim) { return 120 * (rim < -2e5 ? std::exp((rim + 2e5) / 2.6e6) : std::exp(-std::pow((rim + 2e5) / 5.5e5, 2))); }
+inline double spotMaw(double rim, double h) { return std::exp(-std::abs(rim) / (rim > 0 ? 2.6e5 : 9e5)) * std::exp(-std::max(h - 8e4, 0.) / 5e4) * std::exp(-std::max(-h - 4e5, 0.) / 1.5e5); }
 // Tempo zejścia: droga, na której ciśnienie rośnie e razy, w pół minuty. W gęstym gazie zwykły statek opadałby 60 m/s i do żaru leciałby kilka godzin,
 // więc poniżej chmur pole ochronne rozsuwa gaz. To umowność gry; kilometry i ciśnienia na liczniku są prawdziwe.
 inline double joveShield(double h) { const double t = std::clamp((-h - 60e3) / 90e3, 0., 1.); return t * t * (3 - 2 * t); }

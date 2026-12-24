@@ -99,7 +99,7 @@ inline Placeholder PLACEHOLDERS[] = {
     // Jowisz: width to wysokość nad chmurami (m), away pochylenie wzroku, look kierunek (stopnie).
     {&JUPITER, "Jowisz, cała tarcza", 4, -75, 1.25e8, 0, 1, {}, -88, 0},
     {&JUPITER, "Wielka Czerwona Plama", -20.2, -49, 1.7e7, 0, 1, {}, -88, 0},
-    {&JUPITER, "Nad brzegiem Plamy", -25.5, -56, 1.2e6, 0, 1, {}, -24, 50},
+    {&JUPITER, "Ściana Wielkiej Czerwonej Plamy", -24.9245, -44.2098, 1.2e4, 0, 1, {}, 12, 24},
     {&JUPITER, "Równik, nad morzem chmur", -2, -20, 1.5e5, 0, 1, {}, -9, 80},
     {&JUPITER, "Miejsce sondy Galileo", 6.5, -4.4, 4e4, 0, 1, {}, -8, 270},
     {&JUPITER, "Biegun północny, cyklony", 79, -60, 1.4e7, 0, 1, {}, -62, 0},

@@ -15,6 +15,7 @@ struct Sound {
     static constexpr int PASS = 4; std::atomic<float> town{0}, crowd{0}, birds{0}, leaves{0}, night{0}, feet{0}, gain[PASS]{}, pan[PASS]{}, pace[PASS]{};
     std::atomic<float> cosmos[4]{}; // tło kosmosu, 0-1: przestrzeń (fale radiowe Saturna), pasy radiacyjne Ziemi, Księżyc, Mars. To fale zamienione na dźwięk, więc słychać je i w próżni
     std::atomic<int> rolls{0}; std::atomic<float> roll{0}; // grom: siła zależy od odległości
+    std::atomic<float> maw{0}; // ryk Wielkiej Czerwonej Plamy 0-1
     std::atomic<float> crush{0}; std::atomic<int> snaps{0}; // ciśnienie na kadłubie 0-1 i licznik trzasków szyby
     std::atomic<float> gale{0}, sand{0}, rain{0}, muffle{0}; // rain: deszcz, muffle: śnieg tłumi miasto; // burza na Marsie, 0-1: wicher i ziarna piasku bijące o kadłub
     struct Loop { const int16_t* d = nullptr; size_t n = 0; }; std::vector<Loop> loops; size_t where[8]{}; float deepNear[4]{};
@@ -42,6 +43,7 @@ struct Sound {
             if (const int z = rolls; z != rolled) { rolled = z; int k = 0; for (int j = 1; j < 4; j++) if (left(j) < left(k)) k = j; peal[k] = 0; pealed[k] = std::max(float(roll), .05f); }   // cztery głosy, żeby nowy grom nie ucinał poprzedniego
             float growl = 0; for (int k = 0; k < 4; k++) if (peal[k] >= 0) { const float x = peal[k]++ / RATE, p = pealed[k], near1 = p * p; growl += p * (std::min(x * (4 + 40 * near1), 1.f) * std::exp(-x * (.42f + .35f * near1)) * std::clamp(.75f + flow2 * 260, .15f, 1.6f) + near1 * std::exp(-x * 7) * std::min(x * 300, 1.f)); if (x > 11) peal[k] = -1; }   // im dalej, tym bardziej grom się toczy, a mniej trzaska
             // Kadłub pod ciśnieniem: metal trzeszczy seriami szarpnięć (tarcie skokowe), a szyba strzela. Tylko szum przez filtry, bez czystych tonów.
+            ease(jaws, maw, 2e-5f); if (jaws > .002f) { surge += (noise() - surge) * 1.6e-5f; surge2 += (surge - surge2) * 2.5e-5f; } const float heave = std::clamp(1 + surge2 * 300, .65f, 1.5f);
             ease(squeeze, crush, 3e-5f); if (const int z = snaps; z != snapped) { snapped = z; snap = 0; } float hull = 0; if (squeeze > .01f || snap >= 0) {
                 if (creak <= 0 && noise() * .5f + .5f < squeeze * .55f / RATE) { creak = int(RATE * (.5f + .9f * (noise() * .5f + .5f))); creakLong = creak; jerk = 26 + 40 * (noise() * .5f + .5f); tone1 = 95 + 150 * (noise() * .5f + .5f); }
                 float kick = 0; if (creak > 0) { const float u = 1 - float(creak) / float(creakLong); jerkAt += jerk * (.55f + .9f * u * (1 - u) * 2) / RATE; if (jerkAt > 1) { jerkAt -= 1; pulse = .6f + .4f * noise(); } kick = pulse * std::sin(3.14159f * u); creak--; } pulse *= .985f;
@@ -58,6 +60,9 @@ struct Sound {
                 if (raining > .002f) {   // deszcz: równy szum daleko, a blisko pojedyncze krople; im mocniej pada, tym niższy szum
                     storm += (e.pour.band(w, 5200 - 2600 * raining, .75f) * .26f + e.sheet.band(w, 900, .6f) * .16f * raining) * std::sqrt(raining) * (.9f + .1f * puff);
                     const float dice = noise() * .5f + .5f; if (dice < raining * 240 / RATE) e.drop = noise() * (.3f + .7f * dice * RATE / (raining * 240 + 1e-6f)); storm += e.plop.band(e.drop, 1700, .5f) * .95f; e.drop *= .72f; }
+                if (jaws > .002f) {   // ryk: masa powietrza, więc sam niski szum w trzech warstwach, które wzbierają niezależnie i trochę inaczej w każdym uchu; bez tonów
+                    e.maw1 += (w - e.maw1) * .0052f; e.maw2 += (e.maw1 - e.maw2) * .0075f; e.maw3 += (e.maw2 - e.maw3) * .0035f; const float body2 = (e.maw2 - e.maw3) * 52 * heave, throat = e.throat.band(w, 95 + 55 * heave, .9f) * 2.6f * heave, air2 = e.gale2.band(w, 330 + 190 * puff, .7f) * .55f * puff;
+                    storm += std::tanh((body2 + throat + air2) * jaws * 1.5f) * .95f; }
                 e.brown += (w - e.brown) * .012f; e.deep += (e.brown - e.deep) * .010f;
                 const float core = e.deep * 9 + hum * .10f, roar = (e.brown * 1.6f * ear + core * (.30f + .7f * ear)) * std::max(t, 0.f) * .55f + e.brown * 1.2f * std::max(-t, 0.f) * ear;   // kadłub przenosi pomruk także w próżni
                 const float fire = e.brown * (2.2f + .8f * std::sin(gust * 9)) * h * .8f;
@@ -79,7 +84,7 @@ private:
     }
     static constexpr float RATE = 48000;
     struct Filter { float lo = 0, bp = 0; float band(float x, float f, float q) { const float k = 2 * std::sin(3.14159265f * std::min(f, 7000.f) / RATE); lo += k * bp; const float hi = x - lo - q * bp; bp += k * hi; return bp * q; } };
-    struct Ear { Filter wind, hiss, howl, moan, hail, ping, pour, sheet, plop; float brown = 0, deep = 0, tick = 0, spark = 0, drop = 0; } side[2]; float squeeze = 0, jerk = 30, jerkAt = 0, pulse = 0, tone1 = 120; int creak = 0, creakLong = 1, snapped = 0, snap = -1; Filter steel, steel2, glassy, glassy2; int rolled = 0, peal[4]{-1, -1, -1, -1}; float pealed[4]{}; float left(int k) const { return peal[k] < 0 ? 0 : pealed[k] * std::exp(-.42f * peal[k] / 48000.f); } float raining = 0, muted = 0, blowing = 0, grains = 0, flow = 0, flow2 = 0;
+    float jaws = 0, surge = 0, surge2 = 0; struct Ear { Filter wind, hiss, howl, moan, hail, ping, pour, sheet, plop, throat, gale2; float maw1 = 0, maw2 = 0, maw3 = 0, brown = 0, deep = 0, tick = 0, spark = 0, drop = 0; } side[2]; float squeeze = 0, jerk = 30, jerkAt = 0, pulse = 0, tone1 = 120; int creak = 0, creakLong = 1, snapped = 0, snap = -1; Filter steel, steel2, glassy, glassy2; int rolled = 0, peal[4]{-1, -1, -1, -1}; float pealed[4]{}; float left(int k) const { return peal[k] < 0 ? 0 : pealed[k] * std::exp(-.42f * peal[k] / 48000.f); } float raining = 0, muted = 0, blowing = 0, grains = 0, flow = 0, flow2 = 0;
     uint32_t seed = 0x1234567; float noise() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return float(int32_t(seed)) / 2147483648.f; }
     struct Pass { float g = 0, p = 0, v = 0, t = 0; Filter f, r; } pass[PASS];
     float under[2]{}; Filter mid[2], high[2], leaf[2], shoe; float near[6]{}, low[2]{}, low2[2]{}, swell = 0, stride = 0; int tread = -1;
