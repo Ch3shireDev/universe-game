@@ -618,7 +618,10 @@ wprost z myszy (XInput2), z ułamkami i lekkim wygładzaniem na ok. 2 klatki. Pr
 | `shaders/rings.glsl`, `sun.glsl`, `plutohaze.glsl`, `thinair.glsl`, `plume.glsl` | pierścienie, Słońce, mgła Plutona, zorze i opary, pióropusze Io |
 | `src/view.hpp`                    | przeliczenie lotu na dane shadera, napisy                     |
 | `src/render.hpp`, `src/vk.hpp`    | Vulkan                                                        |
-| `src/main.cpp`                    | okno, klawisze, tryby testowe                                 |
+| `src/main.cpp`, `src/options.hpp` | wczytanie danych i wybór trybu; opcje wiersza poleceń         |
+| `src/game.hpp`                    | gra w oknie: klawisze, lot, napisy, nagrywanie                |
+| `src/offscreen.hpp`, `src/selftest.hpp` | ujęcia, pomiary i dźwięk bez okna; testy bez karty       |
+| `src/ambient.hpp`                 | ludzie i auta wokół kamery, nastrój pogody, to, co słychać    |
 | `src/font.hpp`, `src/perf.hpp`    | litery, statystyki FPS (z „Biblioteki”)                       |
 | `src/atmosphere.hpp`              | gęstość powietrza i tablice rozpraszania                      |
 | `src/sky.hpp`, `src/starmap.cpp`  | czas, Słońce, obrót nieba; wczytanie mapy gwiazd              |

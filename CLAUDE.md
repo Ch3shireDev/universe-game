@@ -92,6 +92,7 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 - „Wiszący dach” albo mur donikąd: sprawdź w `miasto-*.bin`, czy kamera nie stoi w środku budynku. Kolizji nie ma, a od środka widać ściany od spodu.
 
 #### Zgodność C++ i shaderów
+- Wszystkie nagłówki trafiają do jednej jednostki kompilacji (`main.cpp`), dlatego funkcje mogą być `static`. Kolejność: `options.hpp`, `ambient.hpp` (wspólne dla wszystkich trybów), a na tym `selftest.hpp`, `offscreen.hpp` i `game.hpp`.
 - Ten sam układ (scalar): `Uniforms` w `render.hpp` i `UB` w `common.glsl`; `Patch` w `terrain.hpp` i `ground.glsl`; `Prop` w `city.hpp` i `props.glsl`.
 - Te same liczby w dwóch miejscach: `SPLIT` (`terrain.hpp`, `terrain.vert`, musi być większy niż 1,5); wymiary tablic powietrza (`AirTables`, `lut(...)`); `AIR` w `air.glsl` i `AIR_W/H/D`; `CAP`/`START` w `trees.glsl` i `plantTrees`; `NEAR`, `FAR` i 20 odmian (`growth.hpp`, `trees.glsl`); pojemności `verge.glsl`; `HOUSES`/`HOUSE_SHADOWS`; `PROPS` i 162 wierzchołki; `SPOT`, `SPOT_SIZE` (`gas.glsl`, `jupiter.hpp`); `SPOTS` i `SUN_SPOTS`; temperatura Jowisza (`JOVE`, `joveKelvin`).
 - `height.glsl` i `climate.glsl` kompilują się też jako C++: bez swizzli i `out`. Dzięki temu kolizje zgadzają się z obrazem.
@@ -124,7 +125,7 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 - W kosmosie i przy środku planety (`Flight::free` > 0) kamerą obraca `turn`/`pose`, a przechył zostaje w `roll`; nie blokuj tam pochylenia. Kierunek po zmianie miejsca przywraca `hold`.
 - Mysz: tylko surowe zdarzenia XInput2 (`mouse.hpp`). Płynność oceniaj po ruchu kamery na klatkę, nie po samych FPS.
 - `Ride::haste` to przyspieszony czas statku w głębi; prędkość na ekranie dziel przez niego.
-- Punkt z listy ma leżeć nad tym, co obiecuje nazwa: 17 tys. km obok to dla gracza „nie da się dotrzeć”. Pod Jowiszem poranek nisko na wschodzie to zawsze zaćmienie, takie miejsce potrzebuje popołudnia (`dusk` w `main.cpp`).
+- Punkt z listy ma leżeć nad tym, co obiecuje nazwa: 17 tys. km obok to dla gracza „nie da się dotrzeć”. Pod Jowiszem poranek nisko na wschodzie to zawsze zaćmienie, takie miejsce potrzebuje popołudnia (`dusk` w `game.hpp`).
 
 #### Dźwięk
 - `Sound::render` działa w wątku audio: bez alokacji, blokad i plików.

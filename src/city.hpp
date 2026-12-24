@@ -5,9 +5,9 @@
 #include <memory>
 #include <thread>
 #include <utility>
+#include "starmap.hpp"
 #include "terrain.hpp"
 
-char* inflateZlib(const char* data, int size, int expected, int* got); // starmap.cpp (stb_image)
 
 struct CityVertex { float x, y, z, u; uint32_t id; };                  // id: numer budynku, w 4 najwyższych bitach rodzaj powierzchni
 struct Building { float base, height, low, area; uint32_t seed; float eave, x, y; }; // base: grunt pod budynkiem (m n.p.m.); układ jak w buildings.glsl

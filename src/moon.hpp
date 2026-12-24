@@ -1,7 +1,9 @@
 #pragma once
 // Światy z map NASA i USGS (skrypty tools/fetch_*.py): wysokości, barwa i dokładne kwadraty terenu.
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include "starmap.hpp"
 #include "terrain.hpp"
 #include "apollo.hpp"
 

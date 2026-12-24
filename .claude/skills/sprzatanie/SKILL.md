@@ -18,7 +18,7 @@ Jedna zasada: po sprzątaniu gra wygląda, działa i chodzi tak samo szybko. Je�
 ## 2. Znajdź i wybierz
 Szukaj po kolei: martwy kod (funkcje, stałe, opcje, shadery spoza `Makefile`), ten sam rachunek w kilku miejscach, liczby wpisane w C++ i w shaderze, funkcje robiące kilka rzeczy, długie wiersze, nieaktualne komentarze i opisy.
 
-Pokaż krótką listę: co, gdzie, jaki zysk, jakie ryzyko. Zacznij od dużego zysku przy małym ryzyku. Duży podział pliku (np. `main.cpp`, `render.hpp`) uzgodnij z użytkownikiem, resztę decyduj sam.
+Pokaż krótką listę: co, gdzie, jaki zysk, jakie ryzyko. Zacznij od dużego zysku przy małym ryzyku. Duży podział pliku (np. `render.hpp`, `view.hpp`) uzgodnij z użytkownikiem, resztę decyduj sam.
 
 ## 3. Zmieniaj po jednym kroku
 Po każdym kroku:
