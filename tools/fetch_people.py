@@ -5,7 +5,7 @@ Pobiera wybrane postacie i ruchy, przerabia je Blenderem i pakuje w jeden plik: 
 i tekstury skompresowane pod kartę (BC3, BC5). Pobiera ok. 2,5 GB do katalogu tymczasowego, zostawia ok. 0,2 GB.
 Uruchom: python3 -P tools/fetch_people.py [katalog tymczasowy]   (wymaga: blender, numpy, opencv-python, Pillow)
 """
-import math, struct, subprocess, sys, tempfile, urllib.parse
+import struct, subprocess, sys, tempfile, urllib.parse
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 import cv2, numpy as np

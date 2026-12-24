@@ -10,7 +10,7 @@ import bisect, datetime, gzip, math, struct, subprocess, sys, zlib
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 from pathlib import Path
 import cv2, mapbox_earcut, numpy as np, shapely
-from shapely.geometry import Polygon, LineString, MultiPolygon, box
+from shapely.geometry import Polygon, box
 from shapely.strtree import STRtree
 
 ROOT = Path(__file__).resolve().parent.parent / "assets/earth"

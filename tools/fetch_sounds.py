@@ -4,7 +4,7 @@ Z nagrań NASA (bez ochrony prawami autorskimi): fale radiowe Saturna, chór pas
 Każde nagranie jest przycięte, wyrównane głośnością i zapętlone z trzysekundowym przenikaniem. Autorzy: assets/sound/autorzy.txt i README.
 Uruchom: python3 -P tools/fetch_sounds.py   (wymaga: gst-launch-1.0 do odczytu mp3 i ogg, numpy)
 """
-import json, re, struct, subprocess, sys, tempfile, time, wave
+import json, re, struct, subprocess, tempfile, time, wave
 from pathlib import Path
 import numpy as np
 OUT = Path(__file__).resolve().parent.parent / "assets/sound"; RATE = 48000; CURL = ["curl", "-4", "-sSfL", "--retry", "4", "--retry-delay", "8", "-m", "120", "-A", "Mozilla/5.0"]

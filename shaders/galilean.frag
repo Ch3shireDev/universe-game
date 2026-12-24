@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Io i Europa. Barwę daje mozaika USGS, kształt odtworzona mapa wysokości i height.glsl. Io: siarka, świeże potoki i jeziora lawy; Europa: popękany lód.
+// Grunt księżyców olbrzymów, Plutona i Charona. Barwę daje mozaika USGS, kształt mapa wysokości i height.glsl.
 #include "common.glsl"
 #include "ground.glsl"
 #include "jupiterlight.glsl"

@@ -6,7 +6,7 @@ modele terenu LROC NAC co 2 m (Apollo 17: 5 m), czytane fragmentami. Pobiera ok.
 Wysokości są liczone od kuli o promieniu 1727,9 km (9,5 km poniżej umownego zera), żeby zawsze były dodatnie: reszta gry zna „poziom morza".
 Uruchom: python3 -P tools/fetch_moon.py [--zrodla KATALOG]   (wymaga: numpy, opencv-python)
 """
-import math, os, struct, subprocess, sys, tempfile, zlib
+import math, struct, subprocess, sys, tempfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import cv2, numpy as np

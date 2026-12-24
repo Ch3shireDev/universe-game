@@ -8,9 +8,9 @@ planetę Ziemię w skali 1:1, z budynkami, lasami, chmurami i możliwością prz
 
 Strona ze zrzutami: <https://ch3shiredev.github.io/universe-game/>
 
-**Stan:** działa etap 0, chmury z etapu 2 oraz pokrycie terenu, drzewa i pierwsza wersja budynków z etapu 3. Lata się po
-Ziemi 1:1 z prawdziwymi kontynentami, górami, oceanami, polami i lasami. Środek Warszawy i Nowego Jorku stoi według mapy,
-reszta miast świata jest wymyślona tam, gdzie naprawdę jest zabudowa. Zakres za to zdążył urosnąć dwa razy.
+**Stan:** Ziemia 1:1 z prawdziwymi kontynentami, górami, chmurami, pogodą, polami i lasami. Środek Warszawy i Nowego Jorku stoi
+według mapy, reszta miast jest wymyślona tam, gdzie naprawdę jest zabudowa. Do tego Księżyc, Mars, Jowisz i Saturn aż do środka, pięć ich
+księżyców, Słońce do jądra oraz Pluton z Charonem. Nie ma jeszcze oceanu, kafelków wysokości i kopania. Zakres zdążył urosnąć więcej razy, niż wypada liczyć.
 
     make run        # kompilacja i gra, pełny ekran
     make test       # testy bez karty graficznej
@@ -22,6 +22,8 @@ reszta miast świata jest wymyślona tam, gdzie naprawdę jest zabudowa. Zakres 
 | `--bench`                   | czasy GPU i pomiar drżenia obrazu, bez okna                   |
 | `--shots KATALOG`           | klatki kontrolne, bez okna                                    |
 | `--pose 27.72,86.925,7600,0,0,45` | własne ujęcie dla `--shots`: szerokość, długość, m n.p.m., kierunek, pochylenie, minuty od 11:30 |
+| `--moon`, `--mars`, `--jupiter`, `--io`, `--europa`, `--ganymede`, `--callisto`, `--sun`, `--saturn`, `--iapetus`, `--pluto`, `--charon` | ujęcia `--pose` i `--shots` są na tym świecie; siódma liczba `--pose` to przechył kadru |
+| `--rain 4`, `--gust 15`, `--flash`, `--list` | wymuszony opad (mm/h) i wiatr (m/s); błyskawice na olbrzymach; lista miejsc na zdjęciu |
 | `--mist 1` | mgła i rozmycie dali: 0 brak, 1 zwykłe, 2.2 mocne (w grze klawisz `M`, wybór jest pamiętany) |
 | `--look 0` | obiektyw: 0 zwykła kamera, 1 nasobna jak w Bodycam (domyślna w grze), 2 zdjęcie makiety, 3 bez obiektywu (w grze klawisz `K`, wybór jest pamiętany) |
 | `--launch` | bez okna: start na 400 km i swobodny spadek; z `--shots` i `--every` zapisuje klatki |
@@ -39,7 +41,7 @@ i `python3 -P tools/fetch_relief.py` (wysokości, pobiera ok. 0,5 GB, zostawia 0
 oraz `python3 -P tools/fetch_cover.py` (pokrycie terenu, pobiera ok. 0,3 GB, zostawia 0,4 GB).
 Prawdziwe miasta robi `python3 -P tools/fetch_city.py` (zostawia 0,36 GB; wymaga też scipy, shapely, mapbox_earcut
 i opencv-python). Potem `python3 -P tools/fetch_heights.py` (dokładne wysokości gruntu i wody w tych miastach, zostawia 13 MB).
-Ludzi robi `python3 -P tools/fetch_people.py` (ok. minuty; pobiera do 2,5 GB, zostawia 0,2 GB; wymaga Blendera, numpy, opencv-python i Pillow); bez nich Starówka jest pusta. Księżyce Jowisza (Io, Europa, Ganimedes, Kallisto): `python3 -P tools/fetch_galilean.py` (kilka minut; pobiera 0,7 GB, zostawia 1,1 GB). Skany powierzchni i auta: `python3 -P tools/fetch_materials.py` (47 MB) , `python3 -P tools/fetch_cars.py` (9 MB) Księżyc: `python3 -P tools/fetch_moon.py` (pobiera 1,1 GB, zostawia 290 MB) i `python3 -P tools/fetch_apollo.py` (4 MB), Mars: `python3 -P tools/fetch_mars.py` (pobiera 4,5 GB, zostawia 290 MB; ponowne uruchomienie odświeża położenie łazików) i `python3 -P tools/fetch_rovers.py` (60 MB, wymaga Blendera), Jowisz: `python3 -P tools/fetch_jupiter.py` (pobiera 19 MB, zostawia 9 MB), Syrenka: `python3 -P tools/make_statue.py` (4 MB; oba wymagają Blendera); bez nich powierzchnie są gładkie, a auta to bryły. Bez miast gra działa, a Warszawa jest wymyślona jak reszta. Dziennik FPS trafia do `logs/`.
+Ludzi robi `python3 -P tools/fetch_people.py` (ok. minuty; pobiera do 2,5 GB, zostawia 0,2 GB; wymaga Blendera, numpy, opencv-python i Pillow); bez nich Starówka jest pusta. Księżyce Jowisza (Io, Europa, Ganimedes, Kallisto): `python3 -P tools/fetch_galilean.py` (kilka minut; pobiera 0,7 GB, zostawia 1,1 GB). Skany powierzchni i auta: `python3 -P tools/fetch_materials.py` (47 MB) , `python3 -P tools/fetch_cars.py` (9 MB) Księżyc: `python3 -P tools/fetch_moon.py` (pobiera 1,1 GB, zostawia 290 MB) i `python3 -P tools/fetch_apollo.py` (4 MB), Mars: `python3 -P tools/fetch_mars.py` (pobiera 4,5 GB, zostawia 290 MB; ponowne uruchomienie odświeża położenie łazików) i `python3 -P tools/fetch_rovers.py` (60 MB, wymaga Blendera), Jowisz: `python3 -P tools/fetch_jupiter.py` (pobiera 19 MB, zostawia 9 MB), Saturn i Japet: `python3 -P tools/fetch_saturn.py` (pobiera 28 MB, zostawia 0,2 GB), Pluton i Charon: `python3 -P tools/fetch_pluto.py` (ok. 80 s; pobiera 1,2 GB, zostawia 0,5 GB), Syrenka: `python3 -P tools/make_statue.py` (4 MB; oba wymagają Blendera); bez nich powierzchnie są gładkie, a auta to bryły. Bez miast gra działa, a Warszawa jest wymyślona jak reszta. Dziennik FPS trafia do `logs/`.
 
 ## Co to ma być
 
@@ -279,7 +281,7 @@ nie do zamieszkania.
 **Zasada na nowe pomysły:** każdy jest świetny i każdy trafia na koniec listy. Do bieżącego etapu wchodzi
 tylko w zamian za coś, co z niego wypada.
 
-## Teraz: etap 0 małymi krokami
+## Etap 0 małymi krokami (zrobiony)
 
 Każdy krok kończy się programem, który da się uruchomić. Potem stop: oglądasz, mówisz, co nie gra, i dopiero
 wtedy ruszamy dalej. Uwagi do bieżącego kroku mają pierwszeństwo przed następnym.
@@ -607,6 +609,13 @@ wprost z myszy (XInput2), z ułamkami i lekkim wygładzaniem na ok. 2 klatki. Pr
 | `src/body.hpp`                    | wczytanie postaci z pliku, składanie póz z nagranych ruchów    |
 | `shaders/person.vert`, `person.frag` | zginanie ciała, ubranie, skóra i włosy                      |
 | `src/sound.hpp`, `src/audio.cpp`  | dźwięk lotu; odtwarzanie przez miniaudio                      |
+| `src/voyage.hpp`, `src/track.hpp` | podróże między światami; nagrywanie i odtwarzanie lotu        |
+| `src/moon.hpp`, `src/apollo.hpp`  | tabela światów i wczytywanie ich map; rzeczy na lądowiskach   |
+| `src/jupiter.hpp`, `saturn.hpp`, `solar.hpp` | wnętrza olbrzymów i Słońca: ciśnienie, temperatura, ciążenie |
+| `src/climate.hpp`, `src/dust.hpp`, `src/life.hpp`, `src/mouse.hpp` | pogoda Ziemi; burze Marsa; ruch uliczny; mysz |
+| `shaders/moon.frag`, `mars.frag`, `galilean.frag` | grunt Księżyca, Marsa i pozostałych światów       |
+| `shaders/gas.glsl`, `jovecloud.glsl`, `joveglow.glsl`, `jovecore.glsl` | Jowisz i Saturn: tarcza, chmury, żar, wnętrze |
+| `shaders/rings.glsl`, `sun.glsl`, `plutohaze.glsl`, `thinair.glsl`, `plume.glsl` | pierścienie, Słońce, mgła Plutona, zorze i opary, pióropusze Io |
 | `src/view.hpp`                    | przeliczenie lotu na dane shadera, napisy                     |
 | `src/render.hpp`, `src/vk.hpp`    | Vulkan                                                        |
 | `src/main.cpp`                    | okno, klawisze, tryby testowe                                 |
@@ -645,8 +654,8 @@ wprost z myszy (XInput2), z ułamkami i lekkim wygładzaniem na ok. 2 klatki. Pr
 | 7 | Galaktyka                                                          | z Układu Słonecznego do innej gwiazdy; bliskie gwiazdy z katalogu, reszta generowana                   |
 | 8 | Relatywistyka                                                      | patrz niżej                                                                                            |
 
-**Etapy 0–5 to „Ziemia 1.0”.** To już jest dużo. Etapów 6–8 nie zaczynamy wcześniej, choćby bardzo kusiło,
-a będzie kusiło mniej więcej od etapu 1. Kopanie jest dość niezależne i może wskoczyć wcześniej, w nagrodę.
+**Etapy 0–5 to „Ziemia 1.0”.** Etapów 6–8 mieliśmy nie zaczynać wcześniej, choćby bardzo kusiło. Kusiło: etap 6 jest w dużej części
+gotowy (brakuje Merkurego, Wenus, Urana, Neptuna i Tytana), a etapy 1 i 5 czekają. Kopanie jest dość niezależne i może wskoczyć wcześniej, w nagrodę.
 
 ## Ile to potrwa
 
@@ -702,7 +711,7 @@ Szkic, żeby nie zamknąć sobie drogi. Nie plan pracy.
 6. **Zakres.** Patrz: cały ten dokument.
 
 Jak sprawić, żeby to wszystko wyglądało na ogromne, a nie na makietę: [SKALA.md](SKALA.md).
-Następny cel, Jowisz i zejście do jego jądra: analiza i etapy w [JOWISZ.md](JOWISZ.md).
+Jak powstało zejście do jądra Jowisza: analiza i etapy w [JOWISZ.md](JOWISZ.md).
 
 ## Do rozstrzygnięcia później
 

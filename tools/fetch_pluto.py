@@ -10,11 +10,10 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 os.environ["OPENCV_IO_MAX_IMAGE_PIXELS"] = str(2 ** 33); sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fetch_galilean import CURL, MAPS, NAMES, Spot, cloud, crater, cv2, names, np, save, scatter, smooth
+from fetch_galilean import CURL, MAPS, cloud, crater, cv2, np, save, scatter, smooth
 
 F = "_NewHorizons_Global_%s_300m_Jul2017_%s.tif"
-SRC = {"pluto.tif": MAPS + "Pluto" + F % ("Mosaic", "8bit"), "pluto_dem.tif": MAPS + "Pluto" + F % ("DEM", "16bit"), "charon.tif": MAPS + "Charon" + F % ("Mosaic", "8bit"), "charon_dem.tif": MAPS + "Charon" + F % ("DEM", "16bit"),
-       "pluto.zip": NAMES + "PLUTO_nomenclature_center_pts.zip", "charon.zip": NAMES + "CHARON_nomenclature_center_pts.zip"}
+SRC = {"pluto.tif": MAPS + "Pluto" + F % ("Mosaic", "8bit"), "pluto_dem.tif": MAPS + "Pluto" + F % ("DEM", "16bit"), "charon.tif": MAPS + "Charon" + F % ("Mosaic", "8bit"), "charon_dem.tif": MAPS + "Charon" + F % ("DEM", "16bit")}
 R_PL, LOW_PL, R_CH, LOW_CH = 1188.3, 6000, 606., 15000                  # km, m; te same liczby co w src/world.hpp
 
 def shrink(a, ok, W):                                                  # średnia tylko z pikseli, które mają dane
@@ -53,7 +52,7 @@ def charon(src):
     n1, n2, n3 = cloud(rng, (H, W), 16), cloud(rng, (H, W), 60), cloud(rng, (H, W), 260); made = np.zeros((H, W), np.float32) + n1 * 1400 + n2 * 650 + n3 * 200
     for la1, lo1 in zip(*scatter(rng, 1300)): crater(made, R_CH, la1, lo1, 5 + 45 * rng.random() ** 4, .5 + .5 * rng.random(), rng)
     base = extend(d, od); base = np.where(od, base, base * .25); base = base * kd + cv2.GaussianBlur(base, (0, 0), 20) * (1 - kd); h = np.where(kd >= 1, d, base + made * (1 - smooth(0, 1, kd)))
-    guess = 150 + 22 * n2 + 16 * n3 + 10 * n1; low = extend(a, oa); wide = cv2.GaussianBlur(np.where(oa, a, low), (0, 0), 60); v = np.where(oa, a, low * .3 + guess * .7); v = v * ka + guess * (1 - ka)
+    guess = 150 + 22 * n2 + 16 * n3 + 10 * n1; low = extend(a, oa); v = np.where(oa, a, low * .3 + guess * .7); v = v * ka + guess * (1 - ka)
     k = .40 * np.clip(v / 150, .25, 1.9) ** .85; red = np.repeat(smooth(57, 76, lat), W, 1) * np.clip(1 - .25 * n2, 0, 1); south = np.repeat(smooth(-60, -78, lat), W, 1) * .7; red = np.maximum(red, south)[..., None]   # metan z Plutona zamarza na biegunach i czerwienieje od promieniowania; południowego nikt nie widział, ale powinien być taki sam
     k = np.maximum(k, .20 * red[..., 0]); rgb = np.sqrt(np.clip(k[..., None] * (np.float32([1.02, 1., .97]) * (1 - red) + np.float32([1.30, .86, .62]) * red), 0, 1)) * 255; fresh = smooth(.52, .75, k)
     save("charon", b"CHBA", h, LOW_CH, np.concatenate([rgb, fresh[..., None] * 255], 2).round().astype(np.uint8), True); cv2.imwrite(str(src / "charon.png"), cv2.resize(rgb[..., ::-1], (2048, 1024), interpolation=cv2.INTER_AREA)); cv2.imwrite(str(src / "charon_h.png"), cv2.resize(np.clip((h + 13000) / 19000, 0, 1) * 255, (2048, 1024), interpolation=cv2.INTER_AREA))
