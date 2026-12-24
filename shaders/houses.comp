@@ -1,0 +1,106 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Stawianie domów wokół kamery, tą samą metodą co drzewa: z numeru działki, bez zapisywania czegokolwiek.
+#include "common.glsl"
+#include "ground.glsl"
+#include "cover.glsl"
+#include "houses.glsl"
+#include "props.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=21, scalar) writeonly buffer Houses { House houses[]; };
+struct Draw { uint vertices, instances, first, base; };
+layout(set=0, binding=17, scalar) buffer Draws { Draw draws[9]; };
+layout(constant_id=0) const uint BLOCKS = 0u;   // 1: od 4 do 16 km całe kwartały jako jedna bryła
+const int SPAN = 640; const uint K = BLOCKS == 1u ? 17u : 19u; const float REACH = BLOCKS == 1u ? FAR_BLOCKS : FAR_HOUSES;
+layout(set=0, binding=22, scalar) writeonly buffer Near { Prop near[]; };
+void prop(vec3 pos, vec2 ax, vec3 size, uint kind, uint seed) {
+    float z = dot(pos, U.fwd); if (length(pos) > 60. && (z < 0. || abs(dot(pos, U.right)) > z * U.tx + 14.)) return;
+    uint i = atomicAdd(draws[8].instances, 1u); if (i >= PROPS) { atomicAdd(draws[8].instances, uint(-1)); return; }
+    near[i] = Prop(pos, ax, size, kind, seed);
+}
+void put(uint list, uint start, uint cap, House h) { uint i = atomicAdd(draws[list].instances, 1u); if (i >= cap) { atomicAdd(draws[list].instances, uint(-1)); return; } houses[start + i] = h; }
+// Śmieci na ulicach i drobiazgi na dnie lasu: do 60 m, z numeru kratki. Leżą tam, gdzie zostawia je wiatr i woda: w rynsztoku i pod ścianą.
+// Grunt pod domem: przy brzegu mapy miasta obowiązuje dokładna wysokość, jak w terrain.frag.
+Ground soil(Spot r, vec2 xy, float finest) { Ground e = terrain(r, finest); if (U.cities > 0) { float c; int i; vec2 uv; float w = cityGround(vec3(xy, U.groundH - U.h), 3., c, i, uv); e.h = mix(e.h, c, w); e.dx *= 1. - w; e.dy *= 1. - w; } return e; }
+void scatter(Spot r, vec2 mid, vec2 ex, vec2 ey, float over) {
+    vec4 plan; bool urban = cityMap(vec3(mid, U.groundH - U.h), .5, plan); Land l = landAt(r, .5, 1.); bool wood = !urban && l.forest > .4, town = !urban && l.town > .5; if (!urban && !wood && !town) return; int n = urban || town ? 40 : 18;
+    for (int i = 0; i < n; i++) {
+        uint k = uint(i) * 3u; float a = roll(r.face, 90u, r.x, r.y, k), b = roll(r.face, 90u, r.x, r.y, k + 1u), c = roll(r.face, 90u, r.x, r.y, k + 2u), e = fract(a * 57. + b * 13.), g = fract(b * 91. + c * 7.); vec2 xy = mid + ex * (a - .5) + ey * (b - .5); float d = length(vec3(xy, over)); uint sd = uint(int(node(r.face, 91u, r.x, r.y) * 1e9)) + uint(i) * 7919u; vec2 dir = vec2(cos(c * 6.28), sin(c * 6.28)), size = vec2(0); uint kind = 10u; vec3 s = vec3(.1);
+        if (urban || town) {
+            if (d > 48.) continue; bool fly = i == 0 && c < .5; float gust = 0.; if (fly) { float t = fract(U.wind * .021 + a); xy += vec2(.8, .5) * (t - .5) * 34.; gust = abs(sin(t * 47. + b * 9.)) * .45 * abs(sin(t * 11.)); dir = vec2(cos(t * 40.), sin(t * 40.)); } vec3 p = vec3(xy, U.groundH - U.h); float want;
+            if (urban) { cityMap(p, .1, plan); if (plan.y > -1. || plan.w > -.25) continue; bool gutter = plan.x > -.35 && plan.x < .75, wall = plan.w > -1.3; want = plan.z > .1 ? .12 : gutter ? .85 : wall ? .50 : plan.x > .75 ? .05 : .13; if (U.oldOn > 0. && length(xy - U.oldTown.xy) < 60.) want *= .5; want *= .5 + .5 * U.grime; if (e > want && !fly) continue; if (wall && !gutter && plan.x < -1.5 && g > .80) { kind = g > .9 ? 13u : 14u; s = kind == 13u ? vec3(.26 + .12 * c, .3, .45 + .2 * a) : vec3(.18 + .15 * a, .15 + .1 * c, .16 + .2 * b); } }
+            else { Spot q = r; q.fx = a; q.fy = b; Lot lot = lotAt(q); float sdp = streetDepth(lot); if (lot.type == 2u || l.lake > .3) continue; want = abs(sdp) < .5 ? .85 : sdp > .5 ? .05 : .14; if (e > want && !fly) continue; if (sdp < -1.8 && sdp > -3. && g > .9) { kind = 13u; s = vec3(.3, .3, .5); } }
+            if (kind == 10u) { kind = fly || g < .40 ? 10u : g < .58 ? 12u : g < .74 ? 11u : g < .84 ? 15u : 10u; s = vec3(.09 + .13 * c, .07 + .11 * a, .07); if (kind != 10u && d > 26.) continue; }
+            float h; int id; vec2 uv; float w = cityGround(p, .1, h, id, uv); if (w < 1.) { Spot q = r; q.fx = a; q.fy = b; h = mix(terrain(q, .1).h, h, w); } prop(vec3(xy, h - U.h + gust - dot(xy, xy) / (2. * U.R)), dir, s, kind, sd);
+        } else {
+            if (d > 62.) continue; Spot q = r; q.fx = a; q.fy = b; bool big = false; if (i < 3 && e < .55) { kind = 16u; s = vec3(3. + 6.5 * g, .14 + .20 * c, 0); big = true; } else if (i == 3 && e < .55) { kind = 17u; s = vec3(.14 + .16 * g, 0, .22 + .4 * c); big = true; } else if (i > 3 && i < 7 && e < .35) { kind = 18u; s = vec3(.22 + .75 * g * g, .6 + .4 * c, .20 + .55 * g * g); big = true; } else if (i >= 7) { kind = 19u; s = vec3(.5 + 1.3 * g, 0, 0); } if (!big && (kind != 19u || d > 28.)) continue;
+            Ground t = terrain(q, .1); if (t.h < .5 || l.lake > .2) continue; prop(vec3(xy, t.h - U.h - dot(xy, xy) / (2. * U.R)), dir, s, kind, sd);
+        }
+    }
+}
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy) - SPAN / 2; Spot c = toLevel(Spot(U.camFace, 24u, U.camX, U.camY, U.camFx, U.camFy), K);
+    Spot s = Spot(c.face, K, uint(int(c.x) + g.x), uint(int(c.y) + g.y), .5, .5), r = refit(s); if (r.g != K) { r = toLevel(r, K); r.fx = r.fy = .5; }
+    vec4 m = U.camInv; float det = m.x * m.w - m.y * m.z, k = 1. + U.groundH / U.R; vec2 ex = vec2(m.w, -m.z) / det * exp2(float(24u - K)) * k, ey = vec2(-m.y, m.x) / det * exp2(float(24u - K)) * k;   // boki działki w metrach
+    vec2 xy = ex * (float(g.x) + .5 - c.fx) + ey * (float(g.y) + .5 - c.fy); float over = U.h - U.groundH, far2 = length(xy), d = length(vec2(far2, over)); if (d > REACH || (BLOCKS == 1u && d < 3900.)) return;
+    if (U.world != 0) {   // Księżyc i Mars: same głazy, wybite z dna przez uderzenia; dużych jest mało
+        if (BLOCKS == 0u && d < 170. && over < 120.) for (int i = 0; i < 9; i++) { uint k = uint(i) * 3u; float a = roll(r.face, 90u, r.x, r.y, k), b = roll(r.face, 90u, r.x, r.y, k + 1u), c2 = roll(r.face, 90u, r.x, r.y, k + 2u), e = fract(a * 57. + b * 13.), g2 = fract(b * 91. + c2 * 7.); float field = smoothstep(.05, .5, noise(toLevel(r, 15u)).x), size = .05 + .85 * pow(g2, 13.) * (.45 + field); if (U.world == 2) { field = field * .7 + .35; size = .04 + .62 * pow(g2, 8.) * (.5 + field); } if (e > .10 + .32 * field || size < d * .0012) continue; vec2 at = xy + ex * (a - .5) + ey * (b - .5); if (U.camp[0].w > 0. && length(at - U.camp[0].xy) < (U.world == 2 ? 3.4 : 9.)) continue; Spot s2 = r; s2.fx = a; s2.fy = b; prop(vec3(at, terrain(s2, .1).h - U.h - dot(at, at) / (2. * U.R)), vec2(cos(c2 * 6.28), sin(c2 * 6.28)), vec3(size, .65 + .35 * c2, size * (.55 + .5 * e)), 18u, uint(int(node(r.face, 91u, r.x, r.y) * 1e9)) + uint(i) * 7919u); }
+        return; }
+    if (BLOCKS == 0u && d < 72. && over < 50.) scatter(r, xy, ex, ey, over);
+    vec3 q = vec3(xy, -over); float z = dot(q, U.fwd), slack = 60. + d * .25; bool seen = z > -slack && abs(dot(q, U.right)) < max(z, 0.) * U.tx + slack * 1.6, casts = BLOCKS == 0u && length(xy) < 2600. && over < 4000. && U.sun.z > .02; if (!seen && !casts) return;
+    vec4 ca, cb; coverAt(r, ca, cb); if (cb.x < .02 || cb.y > .7) return;
+    if (BLOCKS == 1u) {
+        vec4 none; float thick = denseAt(r); if (thick <= .34 || cityMap(q, 1., none)) return; Spot mid = r; mid.fx = mid.fy = .625; Land l2 = landAt(mid, 14., 1.); if (l2.town < .5 || l2.lake > .3 || l2.way < 34. || l2.skirt < .05 || roll(r.face, 94u, r.x, r.y, 0u) < .40 * (1. - smoothstep(.36, .56, thick))) return;
+        Ground e2 = soil(r, xy, d / 60.); if (e2.h < .6) return; float quarter2 = roll(r.face, 74u, r.x, r.y, 0u), r3 = roll(r.face, 78u, r.x, r.y, 0u), core2 = noise(toLevel(mid, 13u)).x * .5 + noise(toLevel(mid, 15u)).x * .5, metro2 = smoothstep(.80, .97, cb.x);
+        House b; b.ax = normalize(ex); b.seed = uint(int(node(r.face, 79u, r.x, r.y) * 1e9)); b.roof = 2u; b.ground = e2.h; b.pad = thick; xy += (ex + ey) * .125; b.half2 = vec2(length(ex) * .375);
+        b.height = (floor(mix(2., 6.9, smoothstep(.34, .85, thick) * .7 + .3 * quarter2)) + .4) * 3.3; if (core2 > mix(.60, .30, metro2) && thick > .78 && quarter2 > .30) { b.half2 *= .5; b.height = mix(26., mix(50., 120., metro2), r3 * r3); xy += (vec2(r3, quarter2) - .5) * 26.; }
+        float end = FAR_BLOCKS * (.75 + .25 * r3); b.height *= smoothstep(3900., 4600., d) * smoothstep(end, end * .92, d); b.pos = vec3(xy, e2.h - U.h - far2 * far2 / (2. * U.R));
+        q = b.pos; z = dot(q, U.fwd); if (z > -60. && abs(dot(q, U.right)) < max(z, 0.) * U.tx + 130. && abs(dot(q, U.up)) < max(z, 0.) * U.ty + 130.) put(6u, 0u, HOUSES, b); return;
+    }
+    Lot lot = lotAt(r);
+    if (lot.type == 1u && d < 550.) {   // ulica: przy krawężniku samochody, na chodniku latarnia
+        vec4 none; if (cityMap(q, 1., none)) return; Land l0 = landAt(r, 2., 1.); if (l0.town < .5 || l0.skirt < .04 || l0.lake > .3 || l0.way < 13.) return; Ground e = soil(r, xy, .5); if (e.h < .6) return;
+        bool city = lot.dense > .34; ivec2 k = city ? lot.in4 : lot.in8; if (k.x == 0 && k.y == 0) return;   // skrzyżowanie
+        vec2 along = k.x == 0 ? normalize(ey) : normalize(ex), side = vec2(-along.y, along.x); float w = city ? 3.9 : 2.7; uint sd = uint(int(node(r.face, 82u, r.x, r.y) * 1e9)); vec3 o = vec3(xy, e.h - U.h - far2 * far2 / (2. * U.R));
+        for (uint i = 0u; i < 4u; i++) {
+            float x = float(i & 1u) * 8.6 - 4.6 + roll(r.face, 83u, r.x, r.y, i) * 2., turn = i < 2u ? 1. : -1.; if (roll(r.face, 84u, r.x, r.y, i) > (city ? .62 : .16)) continue;
+            prop(o + vec3(along * x + side * turn * (w - 1.05), 0), along * turn, vec3(2.0 + .25 * roll(r.face, 85u, r.x, r.y, i), .88, 1.42 + .28 * step(.7, roll(r.face, 86u, r.x, r.y, i))), 2u, sd + i * 77u);
+        }
+        float s2 = ((r.x + r.y) & 1u) == 0u ? 1. : -1.; if (city || s2 > 0.) prop(o + vec3(side * s2 * (w + .55), 0), -side * s2, vec3(.6, .1, city ? 7.2 : 5.5), 3u, sd);
+        return;
+    }
+    if (lot.type != 2u) return;
+    vec4 plan; if (cityMap(q, 1., plan)) return;                          // tu stoją prawdziwe budynki
+    Land land = landAt(r, 2., 1.); if (land.town < .5 || land.lake > .3 || land.way < 21. || vacant(lot, land.skirt)) return;
+    float gone = FAR_HOUSES * (.72 + .28 * roll(r.face, 71u, r.x, r.y, 0u)); if (d > gone) return;
+    Ground e = soil(r, xy, max(d / 60., .5)); vec2 slope = vec2(e.dx, e.dy) / FACE_M; if (e.h < .6 || dot(slope, slope) > .10) return;
+
+    House h; float r1 = roll(r.face, 72u, r.x, r.y, 0u), r2 = roll(r.face, 73u, r.x, r.y, 0u), quarter = roll(r.face, 74u, r.x >> 2, r.y >> 2, 0u), core = noise(toLevel(r, 13u)).x * .5 + noise(toLevel(r, 15u)).x * .5;
+    vec2 X = normalize(ex), Y = normalize(ey); h.seed = uint(int(node(r.face, 75u, r.x, r.y) * 1e9)); h.roof = 0u; h.ax = X; vec2 shift = vec2(0); float a = length(ex);
+    if (lot.dense > .34) {
+        float metro = smoothstep(.80, .97, lot.dense); bool high = core > mix(.60, .30, metro) && lot.dense > .78;   // wieżowce tylko w sercu wielkich miast
+        if (high && quarter > .30) {          // śródmieście: wieżowce zamiast części kwartałów
+            if (r1 > .42) return;
+            h.half2 = vec2(a * mix(.36, .49, r2)); h.height = mix(26., mix(60., 170., metro), pow(r1 / .42, 2.) * smoothstep(.28, .75, core)) * mix(.8, 1.2, quarter);
+        } else {                              // pierzeje: domy stoją przy ulicy, w środku podwórze
+            ivec2 i = lot.in4; float depth = 6.3; bool corner = i.x != 2 && i.y != 2; h.half2 = vec2(a * .5 + .02);
+            if (!corner) { bool alongX = i.x == 2; vec2 out2 = alongX ? Y * float(i.y - 2) : X * float(i.x - 2); h.ax = alongX ? X : Y; h.half2.y = depth; shift = out2 * (a * .5 - depth); }
+            float floors = floor(mix(2., 6.9, smoothstep(.34, .85, lot.dense) * .7 + .3 * quarter)) + floor(r1 * 2.2 - .6); h.height = max(floors, 2.) * 3.3 + .8; h.roof = h.height < 21. && quarter < .72 && !corner ? 1u : 0u;
+        }
+    } else {                                   // przedmieście i wieś: wolno stojące domy
+        float turn = (r2 - .5) * .35 + (r1 > .5 ? 1.5708 : 0.); h.ax = X * cos(turn) + Y * sin(turn); h.half2 = vec2(mix(4.8, 7.6, r1), mix(3.9, 5.0, r2)); h.height = mix(6.2, 9.4, quarter * .5 + r2 * .5); h.roof = r1 < .93 ? 1u : 0u;
+        shift = (vec2(roll(r.face, 76u, r.x, r.y, 0u), roll(r.face, 77u, r.x, r.y, 0u)) - .5) * 5.;
+    }
+    h.height *= smoothstep(gone, gone * .93, d); xy += shift; h.pos = vec3(xy, e.h - U.h - far2 * far2 / (2. * U.R)); h.ground = e.h; h.pad = lot.dense;
+    if (d < 600. && h.height < 60.) {   // kominy przy kalenicy, na płaskim dachu także klimatyzatory
+        vec2 B = vec2(-h.ax.y, h.ax.x); float rise = h.roof == 1u ? min(h.half2.y * .80, h.height * .42) : 0.;
+        for (uint i = 0u; i < 3u; i++) {
+            float a1 = roll(r.face, 87u, r.x, r.y, i) * 2. - 1., b1 = roll(r.face, 88u, r.x, r.y, i) * 2. - 1.; if (i > 0u && r2 < .35 * float(i)) break;
+            if (h.roof == 1u) prop(h.pos + vec3(h.ax * a1 * h.half2.x * .8 + B * b1 * h.half2.y * .3, h.height - rise * .55), h.ax, vec3(.48, .30, rise * .55 + .95), 0u, h.seed + i);
+            else prop(h.pos + vec3(h.ax * a1 * (h.half2.x - 1.6) + B * b1 * (h.half2.y - 1.6), h.height), h.ax, i == 0u ? vec3(.62, .30, 1.5) : vec3(.95, .60, 1.15), i == 0u ? 0u : 1u, h.seed + i);
+        }
+    }
+    q = h.pos + vec3(0, 0, h.height * .5); float room = 16. + h.height * .6; z = dot(q, U.fwd);
+    if (z > -room && abs(dot(q, U.right)) < max(z, 0.) * U.tx + room * 2.2 && abs(dot(q, U.up)) < max(z, 0.) * U.ty + room * 1.3) put(6u, 0u, HOUSES, h);
+    if (casts) { vec2 l = vec2(dot(q, U.lightX), dot(q, U.lightY)); if (max(abs(l.x - U.farOff.x), abs(l.y - U.farOff.y)) < U.farSpan + room || max(abs(l.x - U.lightOff.x), abs(l.y - U.lightOff.y)) < U.lightSpan + room) put(7u, HOUSES, HOUSE_SHADOWS, h); }
+}

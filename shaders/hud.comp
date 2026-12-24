@@ -1,0 +1,37 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Powiększenie do rozdzielczości ekranu i ostre napisy na wierzchu.
+#include "common.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=1, rgba8) uniform writeonly image2D outI;
+layout(set=0, binding=2, scalar) readonly buffer Atlas { uint atlas[]; };
+const int ATLAS_W = 2048;
+vec3 S(vec2 p) { return textureLod(tex[T_MID], clamp(p, vec2(.5), vec2(U.outRes) - .5) / vec2(textureSize(tex[T_MID], 0)), 0.).rgb; }
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(p, U.outRes))) return;
+    vec3 c;
+    if (U.outRes == U.outRes) c = texelFetch(tex[T_MID], p, 0).rgb;
+    else {   // lekkie wyostrzenie oddaje to, co zabiera powiększanie
+        vec2 q = (vec2(p) + .5) * vec2(U.outRes) / vec2(U.outRes); c = S(q);
+        vec3 a = S(q + vec2(1, 0)), b = S(q - vec2(1, 0)), d = S(q + vec2(0, 1)), e = S(q - vec2(0, 1));
+        c = clamp(c + (c * 4. - a - b - d - e) * .12, min(c, min(min(a, b), min(d, e))), max(c, max(max(a, b), max(d, e))));
+    }
+    if (U.look == 1) {   // zapis taniej kamery: barwa co kilka pikseli, a gładkie pola w kwadratach 8x8, jak w skompresowanym filmie
+        vec2 k = vec2(U.outRes) / vec2(U.outRes), b = (floor(vec2(p) / 8.) * 8. + 4.) * k, o = (vec2(p) + .5) * k; vec3 m = (S(b + vec2(-2, -2) * k) + S(b + vec2(2, -2) * k) + S(b + vec2(-2, 2) * k) + S(b + vec2(2, 2) * k)) * .25, near = (S(o + vec2(3, 1) * k) + S(o - vec2(3, 1) * k) + S(o + vec2(-1, 3) * k) + S(o - vec2(-1, 3) * k)) * .25;
+        const vec3 Y = vec3(.299, .587, .114); float y = dot(c, Y); c = y + mix(c - y, near - dot(near, Y), .8); c = mix(c, m, .10 * exp(-14. * abs(y - dot(m, Y)) - 3. * y));   // kwadraty kompresji tylko zaznaczone: w ruchu pływały po gładkich polach
+    }
+    if (U.look != 3) {   // szum: drobne ziarno kliszy albo grubszy, kolorowy szum małej matrycy, tym mocniejszy, im ciemniej
+        bool body = U.look == 1; float iso = clamp(log2(U.exposure / 7.) / 4., 0., 1.), lum = dot(c, vec3(.333)); uvec2 s = uvec2(p) + U.frame * uvec2(1733u, 2917u), s2 = uvec2(p) / 2u + U.frame * uvec2(977u, 3571u);
+        uint n = s.x * 0x9E3779B1u ^ s.y * 0x85EBCA77u; n ^= n >> 15; n *= 0x2C1B3C6Du; n ^= n >> 13; uint m = s2.x * 0x9E3779B1u ^ s2.y * 0xC2B2AE3Du; m ^= m >> 15; m *= 0x2C1B3C6Du; m ^= m >> 13;
+        c += (float(n >> 16) / 65535. - .5) * mix(.011, .004, lum) * (body ? .55 + 1.6 * iso : .5 + .6 * iso);   // ledwo widoczne: mocniejsze ziarno odbierano jako migotanie całego obrazu
+        if (body) c += (vec3(m & 255u, (m >> 8) & 255u, (m >> 16) & 255u) / 255. - .5) * mix(.018, .004, lum) * (.10 + 1.1 * iso);
+    }
+    for (int i = 0; i < U.quads; i++) {
+        Quad q = U.quad[i]; ivec2 l = p - q.dst.xy;
+        if (any(lessThan(l, ivec2(0))) || any(greaterThanEqual(l, q.dst.zw))) continue;
+        ivec2 a = l + q.src; uint k = uint(a.y * ATLAS_W + a.x);
+        float v = float((atlas[k >> 2] >> ((k & 3u) * 8u)) & 255u) / 255.;
+        c = mix(c * (1. - .45 * q.alpha), vec3(1), v * q.alpha);
+    }
+    imageStore(outI, p, vec4(c, 1));
+}

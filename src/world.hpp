@@ -1,0 +1,133 @@
+#pragma once
+// Świat w skali 1:1. Jednostka: metr. Początek układu: środek planety, oś Z: biegun północny.
+#include <cmath>
+#include <numbers>
+#include "atmosphere.hpp"
+
+struct dvec3 { double x = 0, y = 0, z = 0; };
+inline dvec3 operator+(dvec3 a, dvec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline dvec3 operator-(dvec3 a, dvec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline dvec3 operator*(dvec3 a, double s) { return {a.x * s, a.y * s, a.z * s}; }
+inline double dot(dvec3 a, dvec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline dvec3 cross(dvec3 a, dvec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline double length(dvec3 a) { return std::sqrt(dot(a, a)); }
+inline dvec3 normalize(dvec3 a) { return a * (1 / length(a)); }
+inline double radians(double deg) { return deg * std::numbers::pi / 180; }
+
+struct Terrain;
+inline double (*cityHeight)(dvec3 direction, double coarse) = nullptr; // dokładny grunt w miastach, ustawia go loadCities (tylko Ziemia)
+
+// Ciało niebieskie. Ziemia to tylko pierwszy wpis; reszta kodu dostaje planetę jako parametr.
+struct Planet {
+    const char* name;
+    double radius;
+    const Terrain* terrain = nullptr; // brak: gładka kula
+    const Atmosphere* air = nullptr; // brak: niebo czarne także w dzień
+    double gravity = 9.80665;        // na powierzchni, m/s2
+    int id = 0;                      // 0 Ziemia, 1 Księżyc: numer świata w shaderach (U.world) i w Sky
+    double datum = 0;                // o ile kula odniesienia leży niżej niż umowne zero wysokości
+    const char* of = "Ziemi";        // dopełniacz, do napisów
+    double squash = 0;               // gazowy olbrzym: ile razy promień równikowy jest większy od biegunowego; 0: ciało z gruntem
+    double floor = 0;                // jak głęboko pod poziom 1 bara wolno zejść, m (ujemne)
+
+    bool gas() const { return squash > 0; }
+    bool open() const { return terrain || gas(); }                         // czy jest po czym albo w czym latać
+    double level(dvec3 p) const { if (!gas()) return radius; const double s = p.z / length(p); return radius / std::sqrt(1 + (squash * squash - 1) * s * s); } // promień poziomu zero w tym kierunku
+
+    dvec3 point(double lat, double lon, double height = 0) const {
+        double a = radians(lat), o = radians(lon), r = radius + height;
+        return {r * std::cos(a) * std::cos(o), r * std::cos(a) * std::sin(o), r * std::sin(a)};
+    }
+    double altitude(dvec3 p) const { return length(p) - level(p); }          // nad poziomem morza
+    double column(dvec3 p) const { return gas() ? altitude(p) * (radius / level(p)) : altitude(p); } // głębokość w tabelach wnętrza: spłaszczenie nie zmienia tego, że środek jest jeden
+    double pull(double r) const { return gas() ? gravity * joveGravity(r / radius) : gravity * radius * radius / (r * r); } // ciążenie w odległości r od środka
+    double ground(dvec3 p) const;                                          // wysokość gruntu albo wody w tym kierunku
+    double clearance(dvec3 p) const { return altitude(p) - ground(p); }    // nad gruntem
+};
+inline Planet EARTH{"Ziemia", 6'371'008.8, nullptr, &EARTH_AIR}; // na razie kula, bez spłaszczenia (ok. 21 km)
+// Kula odniesienia leży 9,5 km pod umownym zerem (1737,4 km), głębiej niż najniższy krater: reszta gry zna tylko wysokości dodatnie.
+inline Planet MOON{"Księżyc", 1'737'400.0 - 9500, nullptr, nullptr, 1.625, 1, 9500, "Księżyca"};
+// Wysokości Marsa liczymy od 9 km pod umownym zerem: dno krateru Hellas leży na -8,2 km.
+inline Planet MARS{"Mars", 3'389'500.0 - 9000, nullptr, &MARS_AIR, 3.721, 2, 9000, "Marsa"};
+// Zero to poziom 1 bara, tuż pod wierzchołkami chmur. Dno to środek planety.
+inline Planet JUPITER{"Jowisz", 71'492'000.0, nullptr, &JUPITER_AIR, 24.79, 3, 0, "Jowisza", 71492. / 66854, -71492e3};
+// Księżyce Jowisza. Zero to równiny; dna kalder na Io i kraterów na Europie leżą niżej. Wysokości są odtworzone (tools/fetch_galilean.py).
+inline Planet IO{"Io", 1'821'600.0 - 4000, nullptr, nullptr, 1.796, 4, 4000, "Io"};
+inline Planet EUROPA{"Europa", 1'560'800.0 - 2000, nullptr, nullptr, 1.314, 5, 2000, "Europy"};
+inline Planet GANYMEDE{"Ganimedes", 2'634'100.0 - 3000, nullptr, nullptr, 1.428, 6, 3000, "Ganimedesa"};
+inline Planet CALLISTO{"Kallisto", 2'410'300.0 - 3000, nullptr, nullptr, 1.235, 7, 3000, "Kallisto"};
+inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO}; inline constexpr int WORLD_COUNT = 8;  // kolejność jak w U.world
+inline const Planet* HERE = &EARTH;                    // świat, w którego układzie jest kamera; zmienia go settle() z voyage.hpp
+inline double reachOf(const Planet& p) { return p.id == 1 ? 6e7 : p.id == 2 ? 5e8 : p.id == 3 ? 6e9 : p.id == 4 ? 2.5e7 : p.id == 5 ? 4e7 : p.id == 6 ? 6e7 : p.id == 7 ? 7e7 : 1e30; } // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
+
+// Osie w danym miejscu: wschód, północ, góra.
+struct Frame {
+    dvec3 east, north, up;
+    explicit Frame(dvec3 p) : up(normalize(p)) {
+        dvec3 e = cross({0, 0, 1}, up);
+        east = length(e) > 1e-12 ? normalize(e) : dvec3{0, 1, 0}; // na biegunie wschodu nie ma
+        north = cross(up, east);
+    }
+    dvec3 local(dvec3 v) const { return {dot(v, east), dot(v, north), dot(v, up)}; }
+};
+
+// Atrapy: proste bryły o prawdziwych wymiarach, żeby było widać skalę. top: szerokość szczytu względem podstawy.
+struct Placeholder { const Planet* planet; const char* name; double lat, lon, width, height, top; float color[3]; double away = 0, look = 0; }; // away, look: skąd patrzeć (m, kierunek w stopniach); 0: z południa, z całą bryłą w kadrze
+inline Placeholder PLACEHOLDERS[] = {
+    {&EARTH, "Rynek Starego Miasta", 52.24978, 21.01217, 0.5, 5, 0.7, {.95f, .35f, .15f}, 15.5, -41},
+    {&EARTH, "Pałac Kultury", 52.2319, 21.0067, 60, 237, 0.3, {.85f, .72f, .50f}},
+    {&EARTH, "Empire State Building", 40.7484, -73.9857, 60, 443, 0.3, {.55f, .65f, .80f}},
+    {&EARTH, "Ujście Amazonki", -0.5, -50.0, 100, 1000, 1.0, {.20f, .75f, .40f}},
+    {&EARTH, "Mount Everest", 27.9881, 86.9250, 0, 0, 1, {}}, // góra jest prawdziwa, zostaje sam napis
+    // Lądowniki Apollo według zdjęć sondy LRO (LROC, 2016). Same obiekty stawia apollo.hpp.
+    {&MOON, "Apollo 11, Morze Spokoju", .67416, 23.47314, 9, 3.2, 1, {}, 21, 305},
+    {&MOON, "Apollo 15, Hadley", 26.13239, 3.63330, 9, 3.2, 1, {}, 24, 130},
+    {&MOON, "Apollo 17, Taurus-Littrow", 20.1911, 30.7723, 9, 3.2, 1, {}, 24, 250},
+    {&MOON, "Apollo 16, Descartes", -8.9734, 15.5011, 9, 3.2, 1, {}, 24, 40},
+    {&MOON, "Apollo 12, Ocean Burz", -3.0128, 336.5781, 9, 3.2, 1, {}, 24, 80},
+    {&MOON, "Apollo 14, Fra Mauro", -3.64589, 342.52806, 9, 3.2, 1, {}, 24, 280},
+    // Mars. Współrzędne łazików Curiosity i Perseverance zastępuje przy starcie bieżące położenie z assets/mars/laziki.txt.
+    {&MARS, "Curiosity, krater Gale", -4.82915, 137.38969, 3, 2.2, 1, {}, 9, 200},
+    {&MARS, "Perseverance, krater Jezero", 18.43556, 77.23274, 3, 2.2, 1, {}, 9, 60},
+    {&MARS, "Olympus Mons, brzeg kaldery", 17.8075, -133.6837, 0, 0, 1, {}, 1, 42},
+    {&MARS, "Valles Marineris, urwisko", -12.5001, -74.5663, 0, 0, 1, {}, 1, 44},
+    {&MARS, "Viking 1", 22.269, 312.049, 3, 2, 1, {}, 9, 40},
+    {&MARS, "Viking 2", 47.668, 134.280, 3, 2, 1, {}, 9, 40},
+    {&MARS, "InSight", 4.5024, 135.6234, 3, 1.5, 1, {}, 9, 40},
+    {&MARS, "Spirit", -14.5692, 175.4729, 3, 1.5, 1, {}, 9, 40},
+    {&MARS, "Opportunity", -1.9462, 354.4734, 3, 1.5, 1, {}, 9, 40},
+    // Jowisz: width to wysokość nad chmurami (m), away pochylenie wzroku, look kierunek (stopnie).
+    {&JUPITER, "Jowisz, cała tarcza", 4, -75, 1.25e8, 0, 1, {}, -88, 0},
+    {&JUPITER, "Wielka Czerwona Plama", -20.2, -49, 1.7e7, 0, 1, {}, -88, 0},
+    {&JUPITER, "Nad brzegiem Plamy", -25.5, -56, 1.2e6, 0, 1, {}, -24, 50},
+    {&JUPITER, "Równik, nad morzem chmur", -2, -20, 1.5e5, 0, 1, {}, -9, 80},
+    {&JUPITER, "Miejsce sondy Galileo", 6.5, -4.4, 4e4, 0, 1, {}, -8, 270},
+    {&JUPITER, "Biegun północny, cyklony", 79, -60, 1.4e7, 0, 1, {}, -62, 0},
+    {&JUPITER, "Czerwony żar, 1000 barów", -2, -20, -5.7e5, 0, 1, {}, -10, 80},
+    {&JUPITER, "Biały żar, 10 tys. barów", -2, -20, -1.375e6, 0, 1, {}, -6, 80},
+    {&JUPITER, "Nad oceanem metalicznego wodoru", -2, -20, -8.3e6, 0, 1, {}, -22, 80},
+    {&JUPITER, "Środek Jowisza, 41 milionów barów", -2, -20, -71486e3, 0, 1, {}, 6, 8},
+    // Księżyce Jowisza: height ujemne znaczy punkt widokowy w powietrzu: width m nad gruntem, away pochylenie, look kierunek (stopnie).
+    {&IO, "Io, cała tarcza", 5, 35, 7.5e6, -1, 1, {}, -88, 0},
+    {&IO, "Loki Patera, jezioro lawy", 11.5, 50, 400, -1, 1, {}, -4, 80},
+    {&IO, "Pele, pióropusz 300 km", -15.5, 88, 9e4, -1, 1, {}, 2, 106},
+    {&IO, "Prometheus, potoki lawy", -3.2, 204.6, 9000, -1, 1, {}, -8, 30},
+    {&IO, "Góry Boösaule, 17 km", -6.6, 88.4, 7000, -1, 1, {}, 2, 42},
+    {&IO, "Równina siarkowa, Jowisz nad głową", 5, 22, 1.8, -1, 1, {}, 30, 262},
+    {&EUROPA, "Europa, cała tarcza", 5, 70, 6.5e6, -1, 1, {}, -88, 0},
+    {&EUROPA, "Conamara, potrzaskany lód", 9.0, 86.2, 350, -1, 1, {}, -5, 262},
+    {&EUROPA, "Krater Pwyll", -25.95, 87.9, 5000, -1, 1, {}, -14, 40},
+    {&EUROPA, "Grzbiety lodu, zmierzch pod Jowiszem", 14.6, 71, 1.8, -1, 1, {}, 5, 258},
+    {&EUROPA, "Gejzer przy Pwyll (możliwy)", -24, 88, 4e4, -1, 1, {}, 6, 334},
+    {&GANYMEDE, "Ganimedes, cała tarcza", 5, -150, 1.0e7, -1, 1, {}, -88, 0},
+    {&GANYMEDE, "Bruzdy Uruk Sulcus", 3.4, -160, 1200, -1, 1, {}, -9, 320},
+    {&GANYMEDE, "Krater Osiris", -39.4, -166.3, 6000, -1, 1, {}, -14, 0},
+    {&GANYMEDE, "Brzeg Galileo Regio", 14, -148, 1200, -1, 1, {}, -7, 40},
+    {&GANYMEDE, "Lodowe grzbiety, Jowisz nad horyzontem", 9, -78, 700, -1, 1, {}, 3, 90},
+    {&GANYMEDE, "Zorza Ganimedesa", 25, 20, 9e5, -1, 1, {}, -34, 0},
+    {&CALLISTO, "Kallisto, cała tarcza", 5, -60, 9.0e6, -1, 1, {}, -88, 0},
+    {&CALLISTO, "Lodowe iglice", 25, -130.3, 60, -1, 1, {}, -3, 60},
+    {&CALLISTO, "Valhalla, środek uderzenia", 11, -56, 9000, -1, 1, {}, -10, 0},
+    {&CALLISTO, "Pierścienie Valhalli z wysoka", 14.7, -72, 1.3e6, -1, 1, {}, -55, 90},
+    {&CALLISTO, "Krater Burr", 40.6, -134.5, 6000, -1, 1, {}, -14, 0},
+};

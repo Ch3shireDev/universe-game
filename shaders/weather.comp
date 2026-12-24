@@ -1,0 +1,59 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Pogoda całego globu dla danej chwili: pasy klimatyczne, fronty, cyklony. Mapa 2048x1024, przeliczana, gdy czas ruszy.
+#include "common.glsl"
+#include "ground.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=11, rgba8) uniform writeonly image2D weatherI;
+layout(set=0, binding=51, rgba16f) uniform writeonly image2D climateI;   // temperatura przy morzu, opad mm/h, temperatura z ostatnich dni, mgła
+float h3(uvec3 p) { uint h = p.x * 0x9E3779B1u ^ p.y * 0x85EBCA77u ^ p.z * 0xC2B2AE3Du; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; return float(h >> 8) / 16777216.; }
+float n3(vec3 p) {
+    p += 4096.; vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); uvec3 u = uvec3(i);
+    return mix(mix(mix(h3(u), h3(u + uvec3(1, 0, 0)), f.x), mix(h3(u + uvec3(0, 1, 0)), h3(u + uvec3(1, 1, 0)), f.x), f.y),
+               mix(mix(h3(u + uvec3(0, 0, 1)), h3(u + uvec3(1, 0, 1)), f.x), mix(h3(u + uvec3(0, 1, 1)), h3(u + uvec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p, int n) { float s = 0., a = .5, t = 0.; for (int i = 0; i < n; i++) { s += a * n3(p); t += a; a *= .55; p = p * 2.07 + 11.3; } return s / t; }
+vec3 spin(vec3 v, vec3 k, float a) { float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1. - c); }
+
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy); vec2 uv = (vec2(g) + .5) / vec2(2048, 1024);
+    float lon = (uv.x - .5) * 2. * PI, lat = (.5 - uv.y) * PI, la = degrees(lat);
+    vec3 n = vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat)), q = n;
+    // Cyklony skręcają układ chmur w spiralę: na północy przeciwnie do zegara, na południu zgodnie.
+    float extra = 0., eye = 1., storm = 0.;
+    for (int i = 0; i < 28; i++) {
+        vec4 c = U.storms[i], e = U.storms2[i]; float d = acos(clamp(dot(n, c.xyz), -1., 1.)) * 6371. / e.x;   // e: promień km, siła, oko, -
+        if (d > 5.) continue;
+        q = spin(q, c.xyz, sign(c.z) * e.y * 4.2 * exp(-d * 1.1));
+        float arm = atan(dot(n, normalize(cross(c.xyz, vec3(0, 0, 1)))), dot(n, normalize(cross(c.xyz, cross(c.xyz, vec3(0, 0, 1))))));
+        float spiral = .5 + .5 * cos(2. * arm * -sign(c.z) + 5. * log(d + .08));
+        extra += e.y * (exp(-d * d * 1.2) * .28 + spiral * exp(-pow(d - .9, 2.) * 1.6) * .34 - (1. - spiral) * exp(-pow(d - 1.3, 2.) * 2.) * .20);
+        if (e.z > 0.) { eye *= smoothstep(e.z * .5, e.z, d); storm += e.y * exp(-d * d * 2.); }
+    }
+    // Wiatr zależy od szerokości, więc układ z czasem by się rozciągnął w nitki. Dwie fazy na zmianę: jedna gaśnie, druga rośnie.
+    float wind = 14. * exp(-pow((abs(la) - 45.) / 16., 2.)) - 7. * exp(-pow(la / 16., 2.)), field = 0., high = 0., lump = 0., front = 0., wet = 0., murk = 0.;   // stopnie długości na dobę
+    for (int k = 0; k < 2; k++) {
+        float ph = U.day / 5. + .5 * float(k), cyc = floor(ph), f = ph - cyc, w = 1. - abs(2. * f - 1.);
+        vec3 p = spin(q, vec3(0, 0, 1), radians(-wind * (f - .5) * 5.)) + vec3(0, 0, U.day * .015) ; vec3 seed = vec3(mod(cyc, 97.) * 7.31, float(k) * 31.7, mod(cyc, 89.) * 3.77);
+        vec3 bend = vec3(fbm(p * 2.3 + seed, 3), fbm(p * 2.3 + seed + 19., 3), fbm(p * 2.3 + seed + 47., 3)) - .5;
+        vec3 z = (p + bend * .55) * vec3(1, 1, 1.7);
+        field += w * fbm(z * 4.2 + seed, 7); high += w * fbm(z * vec3(3, 3, 9) + seed + 71., 5); lump += w * fbm(p * 9. + seed + 5., 3); front += w * fbm(p * 2.6 + seed + 133., 3); wet += w * fbm(z * 15. + seed + 201., 3); murk += w * fbm(p * 11. + seed + 251., 3);
+    }
+    float season = 8. * U.season;   // pas deszczów wędruje za Słońcem
+    float zone = .13 * exp(-pow((la - season) / 7., 2.)) - .13 * (exp(-pow((la - 24. - season) / 9., 2.)) + exp(-pow((la + 24. - season) / 9., 2.))) + .07 * exp(-pow((abs(la) - 56.) / 13., 2.));
+    // Od jesieni do wiosny nad średnimi szerokościami wisi niska, płaska pokrywa; latem monsun zakrywa Indie i Himalaje, a zimą odsłania. Nad wysokimi górami chmury powstają same.
+    float cool = clamp(.12 - U.late * sign(la), 0., 1.), gloom = cool * exp(-pow((abs(la) - 54.) / 11., 2.)), ln = degrees(lon), monsoon = U.late * exp(-pow((la - 21.) / 10., 2.) - pow((ln - 88.) / 18., 2.));
+    float land = 0.; for (int i = 0; i < 9; i++) { vec2 o = vec2(i % 3 - 1, i / 3 - 1) * .006; float a = lat + o.y, b = lon + o.x / max(cos(lat), .1); Spot s = onCube(vec3(cos(a) * cos(b), cos(a) * sin(b), sin(a))); land += max(mapAt(s.face, int(s.x), int(s.y)), 0.) / 9.; }
+    zone += .17 * gloom + .20 * monsoon + .10 * smoothstep(1800., 4500., land) * (1. - .8 * smoothstep(60., 75., abs(la))) - .16 * smoothstep(-72., -80., la);
+    float cover = clamp((field + zone + extra * .42 - .40) * 2.6, 0., 1.) * eye;
+    float tall = clamp(smoothstep(.45, .7, lump) * mix(.45, .95, exp(-pow((la - season) / 18., 2.))) + storm * .9, 0., 1.) * smoothstep(.15, .6, cover);
+    tall *= 1. - .85 * gloom * (1. - storm);
+    tall = max(tall, (.36 - .22 * gloom) * smoothstep(.35, .6, lump + .12 * (1. - cover)));   // zwykłe obłoki kłębiaste, ok. 1-1,5 km grubości
+    float cirrus = clamp((high + extra * .3 - .50) * 4., 0., 1.) * eye;
+    // Klimat: ile lądu leży na zachód, bo stamtąd wieje; stąd łagodna Warszawa i surowy Jakuck.
+    const float FAR[6] = float[](250., 500., 900., 1500., 2200., 3000.); float inland = 0.; for (int i = 0; i < 6; i++) { float b = lon - FAR[i] / 6371. / max(cos(lat), .15); Spot s = onCube(vec3(cos(lat) * cos(b), cos(lat) * sin(b), sin(lat))); inland += step(1., mapAt(s.face, int(s.x), int(s.y))) / 6.; }
+    float swing = 46. * (front - .5) * mix(.25, 1., smoothstep(15., 50., abs(la))), base = seaLevelT(la, U.late, inland), rain = smoothstep(.52, .88, cover) * smoothstep(.46, .62, wet + .10 * gloom + .12 * max(monsoon, 0.) + .3 * storm) * (.5 + 7. * tall * tall + 10. * storm) * mix(1., .25, smoothstep(60., 78., abs(la)));
+    float fog = smoothstep(.52, .66, murk) * clamp(cool * 1.2, 0., 1.) * exp(-pow((abs(la) - 50.) / 14., 2.)) * (1. - smoothstep(.2, 1.5, rain));
+    imageStore(climateI, g, vec4(base + swing, rain, base + swing * .65, fog));
+    imageStore(weatherI, g, vec4(cover, tall, cirrus, land / 8000.));
+}

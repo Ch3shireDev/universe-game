@@ -1,0 +1,36 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Światło otoczenia z promieni, w połowie rozdzielczości: jeden promień na punkt, uśredniany w czasie i odszumiany (jak SVGF w 3d-game).
+// Wynik to stosunek do tego, co dałoby całe niebo bez przeszkód; scene.comp mnoży przez niego światło otoczenia. STEP 0 promienie i czas, 1..3 filtr.
+#include "common.glsl"
+#include "buildings.glsl"
+#include "rays.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(constant_id=0) const uint STEP = 0u;
+layout(set=0, binding=41, rgba32f) uniform image2D giI[4];   // 0, 1: historia (barwa, odległość + 2048 * liczba klatek), 2, 3: filtr
+vec3 placeAt(ivec2 g) { ivec2 p = clamp(g * 2, ivec2(0), U.res - 1); vec2 c = texelFetch(tex[T_DIST], p, 0).xy; return ray(vec2(p) + .5) * (c.y > .5 ? c.x / c.y : 1e6); }
+vec3 facing(ivec2 g, vec3 o) {
+    vec3 a = placeAt(g + ivec2(1, 0)) - o, b = o - placeAt(g - ivec2(1, 0)), c = placeAt(g + ivec2(0, 1)) - o, d = o - placeAt(g - ivec2(0, 1)); vec3 n = cross(dot(a, a) < dot(b, b) ? a : b, dot(c, c) < dot(d, d) ? c : d); n = normalize(n + 1e-12); return dot(n, o) > 0. ? -n : n;
+}
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy), size = (U.res + 1) / 2; if (any(greaterThanEqual(g, size))) return; int now = int(U.frame & 1u), old = 1 - now; vec3 P = placeAt(g); float dist = length(P);
+    if (STEP == 0u) {
+        if (dist > RT_FAR) { imageStore(giI[now], g, vec4(1, 1, 1, 2047.)); return; }
+        vec3 n = facing(g, P), up = normalize(P + vec3(0, 0, U.R + U.h)); float mu = U.sun.z, h = max(U.h, 0.); Sky s; s.sky = skylight(h, mu) + NIGHT; s.sun = sunlight(h, mu) * smoothstep(-.02, .05, mu + .02);
+        uint key = hash(uint(g.x) + uint(g.y) * 8192u); vec2 r = fract(vec2(key & 0xFFFFu, key >> 16) / 65536. + float(U.frame & 1023u) * vec2(.7548776662, .5698402910)); float a = 6.2831853 * r.x, q = sqrt(r.y); vec3 t = normalize(cross(n, abs(n.z) > .9 ? vec3(1, 0, 0) : vec3(0, 0, 1))), b = cross(n, t), d = normalize(t * (cos(a) * q) + b * (sin(a) * q) + n * sqrt(1. - r.y) + n * .01);
+        float hit; vec3 L = look(s, P + n * (.015 + .11 * float(texelFetch(tex[T_DIST], clamp(g * 2, ivec2(0), U.res - 1), 0).y > .5 && abs(n.z) < .95) + dist * .0025), d, 260., key + U.frame, hit); vec3 whole = s.sky * (.55 + .45 * n.z) + 1e-7, c = min(L * PI / whole, vec3(9.));
+        // Historia: to samo miejsce w poprzedniej klatce, o ile zgadza się odległość.
+        vec3 w = P - U.prevPos; float z = dot(w, U.prevFwd), far = length(w), count = 0.; vec3 past = vec3(0); vec2 uv = vec2(dot(w, U.prevRight) / U.prevTan.x, -dot(w, U.prevUp) / U.prevTan.y) / max(z, 1e-4) * .5 + .5;
+        if (U.reset == 0 && z > 0. && all(greaterThan(uv, vec2(0))) && all(lessThan(uv, vec2(1)))) {
+            ivec2 os = (U.prevRes + 1) / 2; vec2 x = uv * vec2(os) - .5, f = fract(x); ivec2 i = ivec2(floor(x)); float sum = 0.;
+            for (int k = 0; k < 4; k++) { ivec2 o = ivec2(k & 1, k >> 1), j = i + o; if (any(lessThan(j, ivec2(0))) || any(greaterThanEqual(j, os))) continue; vec4 v = imageLoad(giI[old], j); float m = floor(v.a / 2048.), away = v.a - m * 2048.; if (abs(away - far) > .025 * far + .05) continue; vec2 e = mix(1. - f, f, vec2(o)); float k2 = e.x * e.y + 1e-3; past += v.rgb * k2; count += m * k2; sum += k2; }
+            if (sum > .02) { past /= sum; count /= sum; } else count = 0.;
+        }
+        float m = min(floor(count + .5) + 1., 60.); imageStore(giI[now], g, vec4(mix(past, c, 1. / m), min(dist, 2047.) + 2048. * m)); return;
+    }
+    // Filtr falkowy: coraz szerszy krok, próbki tylko z tej samej płaszczyzny. Im dłuższa historia, tym węższy.
+    int from = STEP == 1u ? now : STEP == 2u ? 2 : 3, to = STEP == 2u ? 3 : 2; vec4 c = imageLoad(giI[from], g); if (dist > RT_FAR) { imageStore(giI[to], g, c); return; }
+    float m = max(floor(c.a / 2048.), 1.); vec3 n = facing(g, P), sum = c.rgb; float w = 1., lum0 = dot(c.rgb, vec3(.333)), wide = STEP == 1u ? 1. : STEP == 2u ? 2. : 5.; wide *= mix(1., .55, smoothstep(10., 40., m)); float loose = 1.2 / sqrt(m) + .10, plane = .012 * dist + .02;
+    for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { if (x == 0 && y == 0) continue; ivec2 j = g + ivec2(round(vec2(x, y) * wide)); if (any(lessThan(j, ivec2(0))) || any(greaterThanEqual(j, size))) continue; vec4 v = imageLoad(giI[from], j); vec3 e = placeAt(j) - P; float k = exp(-.35 * float(x * x + y * y)) * exp(-abs(dot(e, n)) / plane) * exp(-abs(dot(v.rgb, vec3(.333)) - lum0) / (loose * (lum0 + .15))); sum += v.rgb * k; w += k; }
+    imageStore(giI[to], g, vec4(sum / w, c.a));
+}

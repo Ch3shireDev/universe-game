@@ -1,0 +1,67 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Cienie terenu w połowie rozdzielczości: jeden promień do Słońca na cztery piksele. Składanie w scene.comp.
+#include "common.glsl"
+#include "ground.glsl"
+#include "cityground.glsl"
+#include "clouds.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=7, rgba16f) uniform writeonly image2D shadeI;
+
+// Miejsce na ścianie sześcianu dla punktu widocznego z kamery. Blisko liczone od kamery (dokładne położenie z double),
+// daleko wprost z kierunku: tam pół metra błędu nie ma znaczenia.
+Spot locate(vec3 p) {
+    if (dot(p, p) < 25e6) {
+        vec2 q = p.xy * U.R / (U.R + U.groundH), o = vec2(U.camInv.x * q.x + U.camInv.y * q.y, U.camInv.z * q.x + U.camInv.w * q.y);
+        return refit(Spot(U.camFace, 24u, U.camX, U.camY, U.camFx + o.x, U.camFy + o.y));
+    }
+    vec3 v = p + vec3(0, 0, U.R + U.h), d = vec3(dot(v, U.axis[0]), dot(v, U.axis[1]), dot(v, U.axis[2]));
+    return onCube(d);
+}
+// Zasłonięcie otoczenia z samego obrazu odległości: ciemniej w kątach, pod okapami, w koronach i tam, gdzie dom styka się z ziemią.
+// Próbki są zawsze te same, bez losowania, więc obraz nie iskrzy.
+vec3 spotAt(ivec2 p) { p = clamp(p, ivec2(0), U.res - 1); vec2 c = texelFetch(tex[T_DIST], p, 0).xy; return ray(vec2(p) + .5) * (c.y > 0. ? c.x / c.y : 1e6); }
+float occlusion(ivec2 p, vec3 o, float dist) {
+    float focal = float(U.res.y) / (2. * U.ty); if (dist > 1800.) return 1.;
+    vec3 a = spotAt(p + ivec2(2, 0)) - o, b = o - spotAt(p - ivec2(2, 0)), c = spotAt(p + ivec2(0, 2)) - o, d = o - spotAt(p - ivec2(0, 2));
+    vec3 n = normalize(cross(dot(a, a) < dot(b, b) ? a : b, dot(c, c) < dot(d, d) ? c : d)); if (dot(n, o) > 0.) n = -n;
+    float sum = 0., total = 0.;
+    for (int k = 0; k < 2; k++) {   // szczegół ok. 0,7 m i bryła ok. 5 m
+        float R = max(k == 0 ? .7 : 5., dist * .006), R2 = R * R, reach = min(R / dist * focal, 150.); if (reach < 2.) continue;
+        for (int i = 0; i < 9; i++) {
+            float t = (float(i) + .7) / 9., an = float(i) * 2.39996 + float(k) * 1.1; vec3 w = spotAt(p + ivec2(vec2(cos(an), sin(an)) * reach * t)) - o; float l2 = dot(w, w);
+            sum += max(dot(w, n) - .012 * R - dist * .0012, 0.) / sqrt(l2 + .02 * R2) * max(1. - l2 / (R2 * 1.6), 0.) * (k == 0 ? .8 : 1.); 
+        }
+        total += 9.;
+    }
+    return total == 0. ? 1. : mix(clamp(1. - 2.6 * sum / total, .18, 1.), 1., smoothstep(900., 1800., dist));
+}
+// Wypukła krawędź: grunt ucieka po obu stronach. Prawdziwe krawędzie są starte i zaokrąglone, więc łapią światło („pointiness" z Blendera).
+float edge(ivec2 p, vec3 o, float dist) {
+    float focal = float(U.res.y) / (2. * U.ty), r = .035 / dist * focal; if (r < .7) return 0.; int k = clamp(int(r + .5), 1, 12); float best = 0.; const ivec2 W[4] = ivec2[](ivec2(1, 0), ivec2(0, 1), ivec2(1, 1), ivec2(1, -1));
+    for (int i = 0; i < 4; i++) { vec3 a = spotAt(p + W[i] * k) - o, b = spotAt(p - W[i] * k) - o; float la = length(a), lb = length(b); if (max(la, lb) > .30) continue; best = max(best, dot(-normalize(a + b + 1e-9), -normalize(o)) * smoothstep(.10, .55, length(a + b) / (la + lb))); }   // kąt między ramionami; dodatni, gdy czubek patrzy na nas
+    return best * smoothstep(.7, 1.6, r);
+}
+// Piksel na krawędzi miesza bliską grań z dalekim tłem i ma odległość pośrednią, której nie ma nic. Punkt wypadał wtedy pod ziemią albo w powietrzu.
+bool mixed(ivec2 p, float d) {
+    vec4 q; const ivec2 W[4] = ivec2[](ivec2(0, 1), ivec2(0, -1), ivec2(1, 0), ivec2(-1, 0)); for (int i = 0; i < 4; i++) { vec2 c = texelFetch(tex[T_DIST], clamp(p + W[i], ivec2(0), U.res - 1), 0).xy; q[i] = c.y > .99 ? c.x / c.y : 1e9; }
+    float lo = min(min(q.x, q.y), min(q.z, q.w)), hi = max(max(q.x, q.y), max(q.z, q.w)); return hi > lo * 1.06 && d > lo * 1.012 && d < hi * .988 && min(min(abs(q.x - d), abs(q.y - d)), min(abs(q.z - d), abs(q.w - d))) > .010 * d;
+}
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy), p = min(g * 2, U.res - 1);
+    if (any(greaterThanEqual(g, (U.res + 1) / 2))) return;
+    float vis = -1., ao = 1., clear = 1., rim = 0.; vec3 direct = texelFetch(tex[T_DIRECT], p, 0).rgb; vec2 c = texelFetch(tex[T_DIST], p, 0).xy;
+    if (c.y > 0.) { float dist = c.x / c.y; vec3 pos = ray(vec2(p) + .5) * dist; ao = occlusion(p, pos, dist); if (dist < 60.) rim = edge(p, pos, dist); if (U.world == 0) clear = cloudShadow(pos, max(U.h + pos.z, 0.), 400.); }
+    // Zbocza odwrócone od Słońca pomijamy; -1 znaczy „nie wiadomo”, żeby sąsiedzi nie wzięli tego za światło.
+    if (c.y > 0. && direct.r + direct.g + direct.b > 1e-6 && !mixed(p, c.x / c.y)) {
+        float dist = c.x / c.y; vec3 dir = ray(vec2(p) + .5), pos = dir * dist, up, tu, tv;
+        Spot s = locate(pos); float n = float(1u << s.g);
+        frameAt(s.face, (vec2(s.x, s.y) + vec2(s.fx, s.fy)) / n, up, tu, tv);
+        float px = dist * 4. * U.ty / float(U.res.y);   // bez kąta patrzenia: cień należy do gruntu, nie do kamery
+        Ground e = terrain(s, px);
+        float c; int i; vec2 uv; if (U.cities > 0 && cityGround(pos, px, c, i, uv) > .5) vis = 1.;   // w mieście nie ma gór, a szum z mapy świata rzucałby tu fałszywy cień
+        else vis = sunVisible(s, max(e.h, 0.), px, mix(.12, 1.7, e.mount), up, tu, tv);
+        if (vis > 0.) vis *= cloudShadow(pos, max(e.h, 0.), px * 2.);
+    }
+    imageStore(shadeI, g, vec4(vis, ao, clear, rim));
+}

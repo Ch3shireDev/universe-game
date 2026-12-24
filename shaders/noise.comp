@@ -1,0 +1,23 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Powtarzalny szum 3D dla chmur, liczony raz przy starcie. r: kłęby (Perlin z komórkami), g: drobne komórki.
+#include "common.glsl"
+layout(local_size_x=4, local_size_y=4, local_size_z=4) in;
+layout(set=0, binding=13, rg8) uniform writeonly image3D noiseI;
+uvec3 hash(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
+vec3 rnd(ivec3 c, int n, int s) { c = (c + n) % n; /* bez reszty z ujemnych: w GLSL jest nieokreślona i dawała szew */ return vec3(hash(uvec3(c + s * 131)) & 0xFFFFu) / 65535.; }
+float cells(vec3 p, int n, int s) { p *= float(n); ivec3 i = ivec3(floor(p)); vec3 f = p - floor(p); float d = 9.; for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec3 o = vec3(x, y, z), r = o + rnd(i + ivec3(x, y, z), n, s) - f; d = min(d, dot(r, r)); } return 1. - clamp(sqrt(d), 0., 1.); }
+float perlin(vec3 p, int n, int s) {
+    p *= float(n); ivec3 i = ivec3(floor(p)); vec3 f = p - floor(p), u = f * f * f * (f * (f * 6. - 15.) + 10.); float v[8];
+    for (int k = 0; k < 8; k++) { ivec3 o = ivec3(k & 1, (k >> 1) & 1, k >> 2); v[k] = dot(rnd(i + o, n, s) * 2. - 1., f - vec3(o)); }
+    return mix(mix(mix(v[0], v[1], u.x), mix(v[2], v[3], u.x), u.y), mix(mix(v[4], v[5], u.x), mix(v[6], v[7], u.x), u.y), u.z);
+}
+void main() {
+    ivec3 g = ivec3(gl_GlobalInvocationID); vec3 p = (vec3(g) + .5) / 128.;
+    float per = 0., a = .5; for (int o = 0; o < 5; o++) { per += a * perlin(p, 4 << o, o); a *= .5; }
+    per = clamp(per * 1.1 + .5, 0., 1.);
+    float w = cells(p, 5, 20) * .6 + cells(p, 11, 21) * .27 + cells(p, 23, 22) * .13;
+    float shape = clamp(w + per * (1. - w) * 1.05 - .18, 0., 1.);
+    float fine = cells(p, 8, 30) * .55 + cells(p, 17, 31) * .30 + cells(p, 35, 32) * .15;
+    imageStore(noiseI, g, vec4(shape, fine, 0, 0));
+}

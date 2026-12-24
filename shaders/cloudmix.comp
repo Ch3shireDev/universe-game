@@ -1,0 +1,24 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Uśrednianie chmur w czasie: poprzedni obraz przesunięty zgodnie z ruchem kamery i dopasowany do sąsiedztwa.
+#include "common.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=10, rgba16f) uniform writeonly image2D histI[2];
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy), n = (U.res + 1) / 2; if (any(greaterThanEqual(g, n))) return;
+    vec4 now = texelFetch(tex[T_CLOUD], g, 0), lo = now, hi = now, avg = vec4(0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec4 v = texelFetch(tex[T_CLOUD], clamp(g + ivec2(x, y), ivec2(0), n - 1), 0); lo = min(lo, v); hi = max(hi, v); avg += v / 9.; }
+    float t = texelFetch(tex[T_FAR], g, 0).r; vec3 q = ray(vec2(g * 2) + .5) * t - U.prevPos; float z = dot(q, U.prevFwd);
+    vec4 o = avg;
+    if (U.reset == 0 && z > 0.) {
+        vec2 uv = vec2(dot(q, U.prevRight) / U.prevTan.x, -dot(q, U.prevUp) / U.prevTan.y) / z * .5 + .5;
+        if (all(greaterThan(uv, vec2(0))) && all(lessThan(uv, vec2(1)))) {
+            // g odpowiada pikselowi 2g, czyli środkowi (2g + 0,5) w pełnej rozdzielczości.
+            vec2 px = (uv * vec2(U.prevRes) + U.prevJitter - .5) * .5 + .5, size = vec2(textureSize(tex[T_HIST0], 0));
+            vec4 h = textureLod(tex[(U.frame & 1u) == 0u ? T_HIST1 : T_HIST0], min(px, vec2((U.prevRes + 1) / 2) - .5) / size, 0.);
+            vec4 mid = (lo + hi) * .5, ext = (hi - lo) * .5 + .02 * vec4(avg.rgb + .001, 1.);
+            o = mix(clamp(h, mid - ext * 1.25, mid + ext * 1.25), now, .10);
+        }
+    }
+    imageStore(histI[U.frame & 1u], g, max(o, 0.));
+}

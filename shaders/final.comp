@@ -1,0 +1,163 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Obiektyw i matryca. Światło przechodzi tu tę samą drogę co w kamerze: krzywizna szkła, rozmycie ruchu i ostrości, poświata,
+// a na końcu krzywa tonalna. U.look: 0 zwykła kamera, 1 kamera nasobna, 2 zdjęcie makiety, 3 bez obiektywu. Opis: POSTPROCESSING.md.
+#include "common.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=14, rgba8) uniform writeonly image2D midI;
+const float BLUR = 24.;   // największe rozmycie ostrości w pikselach przy wysokości 1080
+int now() { return (U.frame & 1u) == 0u ? T_PAST : T_PAST + 1; }
+vec4 pick(vec2 p) { return textureLod(tex[now()], clamp(p, vec2(.5), vec2(U.outRes) - .5) / vec2(textureSize(tex[T_PAST], 0)), 0.); }
+vec4 at(int id, vec2 p, int k) { vec2 n = vec2((U.outRes + (2 << k) - 1) >> (k + 1)); return textureLod(tex[id + k], clamp(p / float(2 << k), vec2(.5), n - .5) / vec2(textureSize(tex[id + k], 0)), 0.); }
+vec3 soft(vec2 p, int k) { vec4 v = at(T_SOFT, p, k); return v.rgb / v.a; }
+vec3 round4(vec2 p, int k) { float r = float(1 << k) * .9; vec4 v = at(T_SOFT, p + vec2(-r, -r), k) + at(T_SOFT, p + vec2(r, -r), k) + at(T_SOFT, p + vec2(-r, r), k) + at(T_SOFT, p + vec2(r, r), k); return v.rgb / v.a; }
+vec2 bent(vec2 n, float zoom) {   // beczka: środek obrazu powiększony, brzegi ściśnięte; rogi trafiają w rogi. To samo liczy lensPoint w view.hpp
+    float k = U.ty / U.tx, r2 = n.x * n.x + n.y * n.y * k * k; return n * (1. + U.bend * r2) / (1. + U.bend * (1. + k * k)) * zoom;
+}
+vec2 toPx(vec2 n) { return (n * .5 + .5) * vec2(U.outRes); }
+vec2 toRay(vec2 q) { vec2 n = q / vec2(U.outRes) * 2. - 1.; return n * vec2(U.tx, U.ty); }
+vec2 motion(vec2 q) {   // o ile pikseli przesunął się ten punkt od poprzedniej klatki
+    if (U.reset != 0) return vec2(0);
+    vec2 z = texelFetch(tex[T_DIST], clamp(ivec2(q * vec2(U.res) / vec2(U.outRes)), ivec2(0), U.res - 1), 0).xy; vec3 w = straight(q * vec2(U.res) / vec2(U.outRes)) * (z.y > .5 ? min(z.x / z.y, 1e7) : 1e7) - U.prevPos; float f = dot(w, U.prevFwd); if (f <= 0.) return vec2(0);
+    vec2 v = q - (vec2(dot(w, U.prevRight) / U.prevTan.x, -dot(w, U.prevUp) / U.prevTan.y) / f * .5 + .5) * vec2(U.outRes); float l = length(v), most = float(U.outRes.y) * .045; return l > most ? v * most / l : v;
+}
+// Szum na liczbach całkowitych: przy sin() sąsiednie kratki dostawały różne wartości w tym samym rogu i wzór rozpadał się na kwadraty.
+float h1(ivec2 i) { uint n = uint(i.x) * 0x9E3779B1u ^ uint(i.y) * 0x85EBCA77u; n ^= n >> 15; n *= 0x2C1B3C6Du; n ^= n >> 13; return float(n >> 16) / 65535.; }
+float ring(vec2 p, int N) {   // powtarza się co N kratek w poziomie, więc wokół środka nie ma szwu
+    vec2 b = floor(p), f = p - b; f = f * f * (3. - 2. * f); ivec2 i = ivec2(b); int x = ((i.x % N) + N) % N, z = (x + 1) % N;
+    return mix(mix(h1(ivec2(x, i.y)), h1(ivec2(z, i.y)), f.x), mix(h1(ivec2(x, i.y + 1)), h1(ivec2(z, i.y + 1)), f.x), f.y);
+}
+float vn(vec2 p) { return ring(p + 512., 1 << 20); }
+
+// Krzywa filmowa AgX (jak w 3d-game): jasne barwy bledną zamiast przeskakiwać w czysty kolor, a cienie zachowują rysunek.
+vec3 agx(vec3 v, float contrast, float colour) {
+    const mat3 A = mat3(.842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104), B = mat3(1.19687900512017, -.0528968517574562, -.0529716355144438, -.0980208811401368, 1.15190312990417, -.0980434501171241, -.0990297440797205, -.0989611768448433, 1.15107367264116);
+    v = clamp((log2(A * max(v, vec3(1e-9))) + 12.47393) / (4.026069 + 12.47393), 0., 1.); vec3 x2 = v * v, x4 = x2 * x2; v = 15.5 * x4 * x2 - 40.14 * x4 * v + 31.96 * x4 - 6.868 * x2 * v + .4298 * x2 + .1191 * v - .00232;
+    v = pow(max(v, vec3(0)), vec3(contrast) * vec3(1., 1.012, 1.025)); float l = dot(v, vec3(.2126, .7152, .0722)); return clamp(B * (l + (v - l) * colour), 0., 1.);
+}
+// Szybka przed obiektywem. g: miejsce na szybie w wysokościach kadru, y w dół. Wzory należą do szyby, więc nie ruszają się z obrazem.
+// Krople: xy przesunięcie obrazu (kropla to mała soczewka i odwraca widok), z: 1 w kropli, w: przetarta ścieżka po niej.
+vec4 waterGlass(vec2 g, float amount, float run) {
+    vec4 o = vec4(0);
+    for (int k = 0; k < 2; k++) {   // spływające: co kolumna, to inna prędkość; zatrzymują się i ruszają
+        float W = k == 0 ? .105 : .062, L = k == 0 ? 1.15 : .74; float cx = g.x / W + float(k) * .37 + 400., id = floor(cx), h = h1(ivec2(int(id), 11 + k)), h2 = h1(ivec2(int(id), 57 + k)); if (h > amount * .85) continue;
+        float slip = run * (.045 + .10 * h2) + .035 * sin(run * (.9 + h2) + h * 40.), y = (g.y - slip) / L + h2 * 7., f = fract(y); int row = int(floor(y)); float h3 = h1(ivec2(int(id) * 7 + row, 91)); if (h3 > .25 + .75 * amount) continue;
+        float x0 = .5 + .20 * sin(g.y * 7. + h * 50.) + .08 * sin(g.y * 19. + h2 * 30.), dx = (fract(cx) - x0) * W, dy = (f - .82) * L, R = (k == 0 ? .0215 : .0135) * (.70 + .6 * h3);
+        float lean = dy < 0. ? .62 : 1.; vec2 d = vec2(dx, dy * lean); float l = length(d) / R, in2 = smoothstep(1., .82, l); if (in2 > o.z) { o.xy = -d * (3.4 + 3. * l * l) * in2; o.z = in2; }
+        float tail = smoothstep(.82, .10, .82 - f + .10) * step(f, .82), w = R * (.35 + .45 * f); tail = smoothstep(0., .75, f) * step(f, .82) * smoothstep(w, w * .75, abs(dx)); if (tail > o.w) { o.w = tail; if (o.z < .5) o.xy = vec2(-dx * 1.7 * tail, 0.); }   // strużka to walec z wody: ściska obraz na boki
+        vec2 b = vec2(dx, (fract(g.y / .034 + h) - .5) * .034); float r2 = R * .34 * f, bead = smoothstep(1., .7, length(b) / max(r2, 1e-4)) * step(f, .78) * step(.35, h1(ivec2(int(floor(g.y / .034 + h)), int(id)))); if (bead > o.z) { o.xy = -b * 4. * bead; o.z = bead; }
+    }
+    for (int k = 0; k < 2; k++) {   // drobne: siadają, stoją chwilę i wysychają
+        float C = k == 0 ? .052 : .027; vec2 c = g / C + 300.; ivec2 i = ivec2(floor(c)); float h = h1(i + k * 501), age = fract(run * (.035 + .05 * h) + h * 9.); ivec2 j = i + int(floor(run * (.035 + .05 * h) + h * 9.)) * 131; float p = h1(j + 7), q = h1(j + 19), s = h1(j + 43); if (s > amount * .62) continue;
+        vec2 d = (fract(c) - .25 - .5 * vec2(p, q)) * C; float R = C * (.10 + .15 * p) * smoothstep(0., .04, age) * (1. - .5 * age) * smoothstep(1., .85, age), l = length(d * vec2(1., .88)) / max(R, 1e-5), in2 = smoothstep(1., .75, l) * (1. - o.w); if (in2 > o.z) { o.xy = -d * (3. + 3. * l * l) * in2; o.z = in2; }
+    }
+    return o;
+}
+float frostNoise(vec2 p) { return vn(p) * .55 + vn(p * 2.3 + 7.) * .28 + vn(p * 5.1 + 19.) * .17; }
+// Zamarznięta szyba: mleczna skorupa gęsta przy ramce, zbudowana z ziaren lodu o igiełkach rozchodzących się z jednego środka. x: grubość, y: połysk igieł, zw: ugięcie obrazu.
+vec4 frostGlass(vec2 g, vec2 edge, float amount) {
+    float inner = min(edge.x, edge.y), wild = frostNoise(g * 2.1 + 5.) - .5, grow = amount * .98 - inner * 1.55 + wild * .85 * smoothstep(0., .3, amount); if (grow < -.45) return vec4(0);
+    vec2 w = g + .030 * (vec2(vn(g * 9. + 11.), vn(g * 9. + 47.)) - .5) + .007 * (vec2(vn(g * 41.), vn(g * 41. + 9.)) - .5), bend = vec2(0); float shine = 0., seam = 0., sum = 0.;
+    for (int k = 0; k < 3; k++) {   // trzy wielkości ziaren
+        float C = k == 0 ? .150 : k == 1 ? .062 : .026, part = k == 0 ? .40 : k == 1 ? .36 : .24; vec2 c = w / C + float(k) * 5.3 + 70., b = floor(c), best = vec2(0); float d1 = 9., d2 = 9.; ivec2 who = ivec2(0);
+        for (int m = 0; m < 9; m++) { ivec2 i = ivec2(b) + ivec2(m % 3, m / 3) - 1; vec2 d = c - vec2(i) - vec2(h1(i + 83 + k), h1(i + 211 + k)); float l = length(d); if (l < d1) { d2 = d1; d1 = l; best = d; who = i; } else d2 = min(d2, l); }
+        float an = atan(best.y, best.x) + h1(who + 17) * 6.28, spokes = k == 0 ? 46. : k == 1 ? 26. : 14., needle = ring(vec2((an / 6.2831853 + 1.) * spokes, d1 * 2.6 + h1(who) * 40.), int(spokes)) * .65 + ring(vec2((an / 6.2831853 + 1.) * spokes * 2., d1 * 7. + 9.), int(spokes) * 2) * .35;
+        shine += part * mix(.5, needle, smoothstep(.0, .22, d1)); seam += part * smoothstep(.10, .0, d2 - d1); bend += part * (needle - .5) * vec2(-best.y, best.x) / max(d1, .15); sum += part; }
+    shine = smoothstep(.30, .74, shine); float sugar = h1(ivec2(floor(g * 520.))), rime = smoothstep(-.45, .60, grow), body2 = clamp(rime * rime * 1.05 + rime * (1. - rime) * (shine * 1.9 + .8 * seam) + .10 * rime * (sugar - .5), 0., 1.);
+    return vec4(body2, clamp(shine * .85 + .40 * seam + .22 * (sugar - .5), 0., 1.), bend * rime);
+}
+// Szyba pod ciśnieniem: pęknięcia rosną od ramki do środka, a odłamki lekko przesuwają obraz. xy: przesunięcie, z: jasność rysy, w: ciemny brzeg.
+vec4 crackGlass(vec2 g, vec2 edge, float amount, float px) {
+    float inner = min(edge.x, edge.y), reach = amount * 1.15 - inner * 1.25; if (reach < -.30) return vec4(0); vec4 o = vec4(0); vec2 w = g + .030 * (vec2(vn(g * 5. + 3.), vn(g * 5. + 71.)) - .5);
+    for (int k = 0; k < 2; k++) {
+        float C = k == 0 ? .34 : .13, grow = reach - (k == 0 ? .0 : .16); vec2 c = w / C + float(k) * 9.1 + 50.; ivec2 b = ivec2(floor(c)), who = ivec2(0), two = ivec2(0); float d1 = 9., d2 = 9.; for (int m = 0; m < 9; m++) { ivec2 i = b + ivec2(m % 3, m / 3) - 1; float l = length(c - vec2(i) - vec2(h1(i + 613 + k), h1(i + 727 + k))); if (l < d1) { d2 = d1; two = who; d1 = l; who = i; } else if (l < d2) { d2 = l; two = i; } }
+        float pair = h1(who * 3 + two * 3 + 5), born = smoothstep(.0, .10, grow + .42 * (pair - .62)); if (born <= 0.) continue;   // każda krawędź pęka osobno, więc rysy przybywają po jednej
+        float gap = (d2 - d1) * C, line = smoothstep(px * 1.6 + .0006, px * .3, gap) * born, side = smoothstep(.012, .0, gap) * born; o.z = max(o.z, line * (k == 0 ? 1. : .7)); o.w = max(o.w, side * .45); o.xy += (vec2(h1(who + 31), h1(who + 57)) - .5) * .010 * born * (k == 0 ? 1. : .5);
+    }
+    return o;
+}
+// Piach: x ziarna i smugi przy ramce, y cienkie rysy.
+vec2 sandGlass(vec2 g, vec2 edge, float dust, float scratch, float px) {
+    float inner = min(edge.x, edge.y), film = smoothstep(.62, .0, inner + (frostNoise(g * 3.7 + 3.) - .5) * .9) * .55 + .16 * smoothstep(.45, .85, frostNoise(g * vec2(5., 2.2) + 61.)), grains = 0., line = 0.;
+    for (int k = 0; k < 3; k++) { float C = k == 0 ? .034 : k == 1 ? .016 : .008; vec2 c = g / C + 200.; ivec2 i = ivec2(floor(c)); float h = h1(i + k * 311), p = h1(i + 71), q = h1(i + 133); if (h > dust * (.30 + .45 * smoothstep(.7, .0, inner))) continue; vec2 d = (fract(c) - .2 - .6 * vec2(p, q)) * C; float R = C * (.08 + .19 * p * p); d = vec2(d.x + d.y * (q - .5), d.y * (.7 + .8 * h)); grains = max(grains, smoothstep(R + px, R * .45 - px, length(d)) * (.45 + .55 * q)); }
+    for (int k = 0; k < 4; k++) { float C = k == 0 ? .61 : k == 1 ? .43 : k == 2 ? .27 : .19; vec2 c = g / C + float(k) * .43 + 90.; ivec2 i = ivec2(floor(c)); float h = h1(i + k * 877), p = h1(i + k * 91 + 5), q = h1(i + k * 53 + 17); if (h > scratch * .55) continue; float an = .42 + (p - .5) * .55 + (q > .84 ? 1.1 : 0.);   // piasek niesie wiatr, więc rysy biegną podobnie
+         vec2 d = (fract(c) - .3 - .4 * vec2(q, fract(q * 7.3))) * C, ax = vec2(cos(an), sin(an)); float al = dot(d, ax), ac = dot(d, vec2(-ax.y, ax.x)) + (q - .5) * C * .4 + al * al * (p - .5) * 1.6, len = C * (.06 + .24 * q * q); line = max(line, smoothstep(px * 1.1, px * .2, abs(ac)) * smoothstep(len, len * .35, abs(al)) * (.25 + .75 * p * p)); }
+    return vec2(clamp(film * dust + grains * smoothstep(0., .3, dust), 0., 1.), line);
+}
+// Opad: krople i płatki na pięciu współosiowych walcach wokół kierunku, z którego nadlatują. Dzięki temu w locie same układają się w smugi biegnące od celu.
+vec3 weatherDrops(vec3 c, vec2 q) {
+    float rain = U.sky1.y, snow = max(U.sky1.z, U.sky2.x * 9.); if (rain + snow < .02 || (U.world != 0 && U.world != 3)) return c;
+    vec2 z = texelFetch(tex[T_DIST], clamp(ivec2(q * vec2(U.res) / vec2(U.outRes)), ivec2(0), U.res - 1), 0).xy; float wall = z.y > .5 ? z.x / z.y : 1e9, v = length(U.fall); vec3 A = U.fall / max(v, .01), d = straight(q * vec2(U.res) / vec2(U.outRes)), B1 = normalize(cross(A, abs(A.z) > .9 ? vec3(1, 0, 0) : vec3(0, 0, 1))), B2 = cross(A, B1); float al = dot(d, A), pe = sqrt(max(1. - al * al, 1e-6)), an = atan(dot(d, B2), dot(d, B1)) / 6.2831853 + .5;
+    vec3 glow = at(T_GLOW, q, 4).rgb; bool flakes = snow > rain; float R = 1.1;
+    for (int k = 0; k < 5; k++, R *= 1.95) {
+        float t = R / pe; if (t > wall) break; float px = t * 2. * U.ty / float(U.outRes.y), wide = flakes ? .30 + .10 * R : .22 + .10 * R, L = flakes ? wide : 2.2; int N = int(6.2831853 * R / wide); vec2 g = vec2(an * float(N), (R * al / pe - U.sky2.z) / L); ivec2 i = ivec2(floor(g)); i.x = ((i.x % N) + N) % N; i.y += k * 777; float r1 = h1(i), r2 = h1(i + 4099), r3 = h1(i + ivec2(917, 3301));
+        if (r1 > (flakes ? .35 + .65 * min(snow / 4., 1.) : .15 + .85 * min(rain / 6., 1.))) continue; vec2 f = (fract(g) - vec2(.2 + .6 * r2, .2 + .6 * r3)) * vec2(wide, L); float near = smoothstep(.6, 1.6, t);
+        if (flakes) { float len = max(v * .006, .001), r = .0022 + .0036 * r3, w = max(r, px * .7); f.x += .04 * sin(U.sky2.z * 2.1 + r1 * 60.); f.y = max(abs(f.y) - len * .5, 0.); c = mix(c, glow * 1.25 + .05, near * .85 * min(r * r / (w * w) * (1. + 1.2 * r2), 1.) * smoothstep(w * 1.3, w * .5, length(f))); }
+        else { float len = .10 + v * .016, w = max(.0016, px * .6); c = mix(c, glow * 1.35 + .02, near * .42 * min(.0016 / w * 1.6, 1.) * smoothstep(w * 1.4, w * .4, abs(f.x)) * smoothstep(len, len * .3, abs(f.y))); }
+    }
+    return c;
+}
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(p, U.outRes))) return;
+    vec2 n = (vec2(p) + .5) / vec2(U.outRes) * 2. - 1., q = toPx(bent(n, 1.)); float r2 = dot(n * vec2(U.tx / U.ty, 1.), n * vec2(U.tx / U.ty, 1.)) / 4.16; r2 /= pow(1. + r2 * r2 * r2, 1. / 3.);   // rośnie do brzegu kadru 16:9, dalej prawie stoi: inaczej szeroki ekran miałby czarne boki
+    bool body = U.look == 1, model = U.look == 2, plain = U.look == 3; vec2 v = plain ? vec2(0) : motion(q);
+    // Matryca czyta obraz wiersz po wierszu, więc przy szybkim obrocie pion się pochyla.
+    if (body) q -= v * n.y * .35;
+    float inferno = U.world == 3 ? smoothstep(-260e3, -400e3, U.h) : 0., dark = clamp(log2(U.exposure / 7.) / 4., 0., 1.) * (1. - inferno);            // po ciemku migawka jest dłuższa
+    v *= model ? .4 : body ? mix(.35, .9, dark) : mix(.40, .75, dark);
+    float fringe = plain ? 0. : body ? .0026 : model ? .0009 : .0007;  // różne barwy załamują się różnie
+    // Szyba: zanim światło wejdzie do obiektywu, kropla przesuwa widok.
+    bool glass = !plain && !model && U.visor.x + U.visor.y + U.visor.z + U.visor.w + U.crush + U.ember > 0.; vec2 gp = vec2(n.x * U.tx / U.ty, n.y) * .5, edge = vec2((1. - abs(n.x)) * U.tx / U.ty, 1. - abs(n.y)); vec4 water = vec4(0);
+    if (glass && U.visor.x > 0.) { water = waterGlass(gp, U.visor.x, U.visorRun); q = clamp(q + water.xy * float(U.outRes.y) * 1.6, vec2(1.), vec2(U.outRes) - 2.); if (water.z > .1) v = vec2(0); }
+    vec4 h = pick(q); vec3 c = h.rgb; vec2 out2 = (q - vec2(U.outRes) * .5) * fringe * r2; float speed = length(v), hot = 0.;
+    if (speed > 1.5) {
+        int N = clamp(int(speed * .5), 3, 9); float j = fract(52.9829189 * fract(dot(vec2(p), vec2(.06711056, .00583715)))); c = vec3(0);
+        for (int i = 0; i < N; i++) { float t = (float(i) + j) / float(N) - .5; vec2 s = q + v * t; c += vec3(pick(s + out2).r, pick(s).g, pick(s - out2).b); } c /= float(N);
+    } else if (!plain) {
+        if (r2 > .02) { c.r = pick(q + out2).r; c.b = pick(q - out2).b; }
+        // Elektronika kamery wyostrza krawędzie. Lekko u zwykłej, z jasną obwódką u taniej.
+        vec3 a = pick(q + vec2(1, 0)).rgb, b = pick(q - vec2(1, 0)).rgb, d = pick(q + vec2(0, 1)).rgb, e = pick(q - vec2(0, 1)).rgb, lo = min(c, min(min(a, b), min(d, e))), hi = max(c, max(max(a, b), max(d, e))), room = (hi - lo) * (body ? .35 : .05);
+        c = clamp(c + (c * 4. - a - b - d - e) * (body ? .30 : .14) * (1. - speed / 1.5), max(lo - room, 0.), hi + room);
+    }
+    if (model) {   // makieta: ostra jest tylko warstwa na środku kadru
+        float f = log2(max(h.a * BLUR * float(U.outRes.y) / 1080., .5)) + .6;
+        if (f > 0.) { int k = clamp(int(f), 0, 4); float t = clamp(f - float(k), 0., 1.); c = k == 0 ? mix(c, soft(q, 0), t) : mix(k == 1 ? soft(q, 0) : round4(q, k - 1), round4(q, k), t); }
+    } else if (U.mist > 0.) {
+        // Światło rozproszone po drodze gubi kierunek, więc im więcej powietrza, tym mniej ostrości. Bliski plan zostaje ostry.
+        float w = h.a; if (w > .06) { c = mix(c, soft(q, 0), .85 * smoothstep(.10, .45, w)); c = mix(c, soft(q, 1), .70 * smoothstep(.35, .85, w)); c = mix(c, soft(q, 2), .30 * smoothstep(.2, 1., w)); }
+    }
+    if (!plain && U.streak + U.heat + U.burst > .01) {   // pędzące powietrze: wszystko rozchodzi się od punktu, ku któremu lecimy
+        float ahead = dot(U.rushDir, U.fwd), way = ahead < 0. ? -1. : 1.; vec2 V = vec2(dot(U.rushDir, U.right), -dot(U.rushDir, U.up)) * way / max(abs(ahead), .12), o = toRay(q) - V; float r = length(o), an = atan(o.y, o.x) / 6.2831853 + .5, run = U.wind * way;
+        float line = pow(ring(vec2(an * 280., r * 1.4 - run * 7.), 280), 5.) + .7 * pow(ring(vec2(an * 130., r * .9 - run * 4.5), 130), 6.);
+        vec3 sky = at(T_GLOW, q, 4).rgb; c = mix(c, sky * 1.25 + .04, clamp(line * smoothstep(.25, 1.6, r) * U.streak * .9, 0., .6));
+        float cone = smoothstep(.15, .75, r) * (.45 + .55 * ring(vec2(an * 24., r * 3. - run * 3.), 24)); c = mix(c, sky * 1.3 + .05, U.burst * cone * .85);   // obłok pary przy barierze dźwięku
+        // Zjonizowane powietrze: języki od brzegów kadru, dwie warstwy o różnej prędkości.
+        float a = ring(vec2(an * 36., r * 1.1 - run * 8.), 36), b = ring(vec2(an * 97., r * 1.9 - run * 13.), 97), tongue = a * .62 + b * .38; hot = U.heat * smoothstep(.25, 1.7, r + .9 * tongue - .45);
+        c = c * (1. - .35 * hot) + hot * (.25 + 2.6 * tongue * tongue * tongue) * mix(vec3(1., .20, .06), vec3(1., .58, .34), hot * tongue) + U.heat * .03 * vec3(1., .35, .2);
+    }
+    c = weatherDrops(c, q);
+    if (glass) {
+        vec3 around = at(T_GLOW, q, 4).rgb; float px = 1. / float(U.outRes.y);
+        if (U.visor.x > 0.) { c = mix(c, at(T_GLOW, q, 0).rgb, .34 * U.visor.x * (1. - water.z) * (1. - water.w)); float r = length(water.xy); c = mix(c, c * 1.06 + around * .10, water.z); c *= 1. - .38 * water.z * smoothstep(.035, .10, r) * step(water.y, 0.); c *= 1. + water.w * (1. - water.z) * (.16 * smoothstep(.002, .012, water.x) - .30 * smoothstep(-.002, -.014, water.x)); c += around * .22 * water.z * smoothstep(.02, .09, water.y); }   // cienka błonka wody zmiękcza obraz, a kropla ma ciemny brzeg i jasny odblask
+        if (U.visor.y + U.visor.w > 0.) { vec2 s = sandGlass(gp, edge, U.visor.y, U.visor.w, px); c = mix(c, at(T_GLOW, q, 1).rgb * .22 + around * vec3(.34, .21, .12), s.x * .88); c = mix(c, around * 1.5 + c * .35 + .02, s.y * .62); }
+        if (U.ember > 0.) { float rim = smoothstep(.34, .0, min(edge.x, edge.y) + .10 * (frostNoise(gp * 4.) - .5)); c = mix(c, c * .4 + vec3(1., .22, .04) * (.10 + .55 * U.ember) * (.7 + .5 * frostNoise(gp * 9. + 3.)), rim * rim * U.ember * .75); }   // ramka wizjera rozżarza się do czerwoności
+        if (U.crush > 0.) { vec4 s = crackGlass(gp, edge, U.crush, px); vec2 z = q + s.xy * float(U.outRes.y); if (dot(s.xy, s.xy) > 0.) c = mix(c, at(T_GLOW, z, 0).rgb, .55); c *= 1. - s.w; c += (around * .9 + .06) * s.z; }
+        if (U.visor.z > 0.) {   // im grubszy szron, tym bardziej rozmyty widok; kryształki uginają obraz, a krawędzie igieł łapią światło
+            vec4 s = frostGlass(gp, edge, U.visor.z); vec2 z = q + s.zw * float(U.outRes.y) * .020; float l = dot(around, vec3(.2126, .7152, .0722)), haze2 = max(s.x, .20 * U.visor.z);
+            vec3 blur = haze2 < .5 ? mix(at(T_GLOW, z, 0).rgb, at(T_GLOW, z, 1).rgb, haze2 * 2.) : mix(at(T_GLOW, z, 1).rgb, at(T_GLOW, z, 2).rgb, haze2 * 2. - 1.), milk = mix(blur, mix(around, vec3(l) * vec3(.95, 1., 1.07), .75), .40 + .45 * s.x);
+            c = mix(c, blur, smoothstep(.02, .35, haze2)); c = mix(c, milk * (.62 + .95 * s.y) + .012 + .020 * s.y, s.x * .88); }
+    }
+    if (body) c = mix(c, at(T_GLOW, q, 0).rgb, .55 * smoothstep(.45, 1., r2));   // tani obiektyw mydli brzegi
+    if (!plain) {
+        c = mix(c, at(T_GLOW, q, 0).rgb, body ? .06 : .04);            // poświata oddaje światło, nie dodaje go
+        c += max(at(T_GLOW, q, 1).rgb - 1.2, 0.) * vec3(1., .28, .07) * (body ? .02 : .06);   // halacja: światło odbite od spodu kliszy wraca czerwone
+        if (body) { vec2 s = n * vec2(U.tx / U.ty, 1.); float smudge = vn(s * 1.7 + 3.) * vn(s * 5. + 9.) + .35 * smoothstep(.72, .9, vn(s * 14.)); c = mix(c, at(T_GLOW, q, 4).rgb, .015 + .12 * smudge * smudge); }   // palce na szybce łapią światło
+        c *= 1. - (body ? .42 : model ? .30 : .16) * r2 * mix(.6, 1., r2);
+    }
+    const vec3 LUMA = vec3(.2126, .7152, .0722); c = max(mix(c, c * vec3(1., .35, .2) + dot(c, LUMA) * vec3(.3, .1, .05), .4 * hot), 0.);
+    if (body) {   // mała matryca: szybciej przepala światła, czernie są szarawe, barwy lekko zielonkawe
+        c = agx(c * mix(2.5, 2.4, dark), mix(1.46, 2.05, inferno), mix(1.26, .70, dark)) * vec3(.995, 1.003, .99); c = c * .980 + vec3(.010, .014, .014);
+    } else c = agx(c * (model ? 2.4 : plain ? 2.1 : 2.3), (plain ? 1.34 : 1.44) + .5 * inferno, model ? 1.50 : plain ? 1.20 : 1.28);
+    c += (fract(52.9829189 * fract(dot(vec2(p), vec2(.06711056, .00583715)))) - .5) / 255.;
+    imageStore(midI, p, vec4(c, 1));
+}

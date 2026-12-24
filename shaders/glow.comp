@@ -1,0 +1,25 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Coraz mniejsze, rozmyte kopie obrazu: glow dla poświaty obiektywu, soft dla miękkiej dali.
+#include "common.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(constant_id=0) const int LEVEL = 0;
+layout(constant_id=1) const int UP = 0;
+layout(set=0, binding=28, rgba16f) uniform image2D glowI[5];
+layout(set=0, binding=29, rgba16f) uniform writeonly image2D softI[5];   // kolor pomnożony przez wagę: bliskie przedmioty nie rozlewają się na mglistą dal
+ivec2 side(int k) { return (U.outRes + (2 << k) - 1) >> (k + 1); }
+vec4 at(int id, vec2 p, ivec2 n) { return textureLod(tex[id], clamp(p, vec2(.5), vec2(n) - .5) / vec2(textureSize(tex[id], 0)), 0.); }
+vec4 ring(int id, vec2 p, ivec2 n, float r) { return (at(id, p + vec2(-r, -r), n) + at(id, p + vec2(r, -r), n) + at(id, p + vec2(-r, r), n) + at(id, p + vec2(r, r), n)) * .25; }
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(g, side(LEVEL)))) return;
+    if (UP == 1) {
+        vec4 wide = ring(T_GLOW + LEVEL + 1, (vec2(g) + .5) * .5, side(LEVEL + 1), .5); imageStore(glowI[LEVEL], g, mix(imageLoad(glowI[LEVEL], g), wide, .6)); return;
+    }
+    vec2 p = vec2(g) * 2. + 1.;
+    if (LEVEL == 0) {
+        vec4 s = vec4(0), c = vec4(0); for (int i = 0; i < 4; i++) { vec4 v = texelFetch(tex[(U.frame & 1u) == 0u ? T_PAST : T_PAST + 1], min(g * 2 + ivec2(i & 1, i >> 1), U.outRes - 1), 0); c += v * .25; s += vec4(v.rgb, 1.) * (v.a * .25 + 1e-4); }
+        imageStore(glowI[0], g, c); imageStore(softI[0], g, s); return;
+    }
+    ivec2 n = side(LEVEL - 1); imageStore(glowI[LEVEL], g, ring(T_GLOW + LEVEL - 1, p, n, 1.));
+    imageStore(softI[LEVEL], g, ring(T_SOFT + LEVEL - 1, p, n, 1.));
+}

@@ -1,0 +1,60 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Io i Europa. Barwę daje mozaika USGS, kształt odtworzona mapa wysokości i height.glsl. Io: siarka, świeże potoki i jeziora lawy; Europa: popękany lód.
+#include "common.glsl"
+#include "ground.glsl"
+#include "jupiterlight.glsl"
+layout(set=0, binding=50) uniform sampler2D bodies[8];   // 4 Io: barwa i żar lawy, 5 Europa: jasność i rdzawy nalot soli
+layout(location=0) in vec3 vPos; layout(location=1) in vec2 vLocal;
+layout(location=2) in vec3 vTu; layout(location=3) in vec3 vTv; layout(location=4) flat in uint vPatch;
+layout(location=0) out vec4 outColor; layout(location=1) out vec2 outDist; layout(location=2) out vec4 outDirect; layout(location=3) out vec4 outAmb;
+// Płyty lodu: 1 w szczelinie między sąsiednimi krami. Szczelina to miejsce równie odległe od dwóch najbliższych środków, wygięte drobnym szumem.
+float plates(Spot c) {
+    float a = 9., b = 9.; vec2 at = vec2(c.fx, c.fy) + noise(toLevel(c, c.g + 2u)).yz * .035; for (int k = 0; k < 9; k++) { int i = k % 3 - 1, j = k / 3 - 1; uint x = c.x + uint(i), y = c.y + uint(j); float d = length(vec2(i, j) + .5 + .42 * vec2(node(c.face, c.g + 32u, x, y), node(c.face, c.g + 64u, x, y)) - at); if (d < a) { b = a; a = d; } else b = min(b, d); }
+    return smoothstep(.055, .008, b - a);
+}
+void main() {
+    Patch q = patches[vPatch]; Spot s = Spot(q.face, q.level + 6u, q.x, q.y, vLocal.x, vLocal.y); float dist = length(vPos); vec3 v = -vPos / dist, up = normalize(vPos + vec3(0, 0, U.R + U.h)); bool io = U.world == 4; float M = io ? IO_M : U.world == 5 ? EUROPA_M : U.world == 6 ? GANYMEDE_M : CALLISTO_M;
+    float px = dist * 2. * U.ty / float(U.res.y) / sqrt(max(dot(v, up), .04)); Ground e = terrain(s, px * 1.3); vec3 n = normalize(cross(vTu + up * e.dx, vTv + up * e.dy)); if (dot(n, up) < 0.) n = -n;
+    vec3 d = vec3(dot(up, U.axis[0]), dot(up, U.axis[1]), dot(up, U.axis[2])); vec2 uv = vec2(atan(d.y, d.x) / (2. * PI) + .5, .5 - asin(clamp(d.z, -1., 1.)) / PI);
+    float steep = 1. - dot(n, up), grain = 0., blot = 0.; vec2 bump = vec2(0); vec3 albedo, glow = vec3(0); float gloss = 0., shore = 0.;
+    // Szczegół drobniejszy niż piksel mapy: plamy od kilometra do metrów i ziarno pod nogami.
+    for (uint k = 11u; k <= 17u; k += 2u) { float w = 1. - smoothstep(.25, .8, px * float(1u << k) / M); if (w <= 0.) break; blot += noise(toLevel(s, k)).x * w * .5; }
+    for (uint k = 20u; k <= 28u; k += 2u) { float w = 1. - smoothstep(.2, .55, px * float(1u << k) / M); if (w <= 0.) break; vec3 g = noise(toLevel(s, k)) * w; grain += g.x * .07; bump += g.yz * (io ? .10 : .07); }
+    float crumb = 0.; for (uint k = 18u; k <= 24u; k += 2u) { float w = 1. - smoothstep(.2, .7, px * float(1u << k) / M); if (w <= 0.) break; crumb += noise(toLevel(s, k)).x * w * .55; }
+    float rag = blot * .7 + crumb;   // poszarpanie od kilometra do decymetrów: bez niego brzegi plam wyglądały jak namalowane
+    if (io) {
+        vec4 m = textureLod(bodies[4], uv, max(log2(px * 8192. / (4. * M)) + .2, 0.)); albedo = m.rgb * .80; float lum = dot(albedo, vec3(.3, .59, .11));
+        albedo *= 1. + blot * .22 + grain; albedo = mix(albedo, albedo * vec3(1.12, .92, .70), smoothstep(.1, .6, blot) * .5); albedo *= 1. + .16 * crumb; albedo = mix(albedo, vec3(.60, .58, .48), .42 * smoothstep(.05, 1.0, -rag) * smoothstep(.10, .35, lum));   // szron dwutlenku siarki
+        albedo = mix(albedo, vec3(.23, .17, .10), smoothstep(.06, .30, steep) * .65);   // na stromych ścianach siarka się nie trzyma
+        float hot = m.a * (.86 + .30 * noise(toLevel(s, 12u)).x + .10 * noise(toLevel(s, 15u)).x * (1. - smoothstep(3., 14., px))) + .10 * blot * step(.05, m.a); hot = smoothstep(.16, .55, hot) * (1. - smoothstep(.80, .97, e.rel)); shore = smoothstep(.02, .45, hot) * smoothstep(.98, .55, hot) + .6 * smoothstep(.05, .5, e.rel) * hot;
+        albedo = mix(albedo, vec3(.46, .38, .20) * (1. + .25 * rag), smoothstep(.85, 1., e.rel) * smoothstep(.30, .05, steep) * .8);   // na wyspach osiada siarka
+        if (hot > 0.) {   // skorupa z płyt: od kilometrowych do metrowych. Świeża jest czarna i gładka jak obsydian, starsza szarzeje
+            float net = 0., known = 0., fade = 1.; for (uint k = 11u; k <= 20u; k += 3u) { float w = 1. - smoothstep(.010, .040, px * float(1u << k) / M); if (w > 0.) { net = max(net, plates(toLevel(s, k)) * w * fade); known = max(known, w); } fade *= .62; }
+            float age = noise(toLevel(s, 6u)).x * .5 + noise(toLevel(s, 8u)).x * .3 + noise(toLevel(s, 10u)).x * .2, young = smoothstep(-.15, .35, age), open = mix(.055, net * net, known);
+            albedo = mix(albedo, mix(vec3(.050, .044, .040), vec3(.013, .012, .013), young) * (1. + grain * 2. + .20 * blot), hot * .96); gloss = hot * (.35 + .65 * young);
+            glow = hot * (vec3(1., .28, .045) * open * mix(.010, .050, young) + vec3(1., .33, .06) * shore * .020 * mix(.35, .2 + net, known) + vec3(1., .16, .02) * .0003 * (1. + 3. * young)); }
+    } else if (U.world == 6) {   // Ganimedes: jasny lód i stare, ciemne pustkowia; świeże kratery i strome stoki odsłaniają czysty lód
+        vec4 m = textureLod(bodies[6], uv, max(log2(px * 8192. / (4. * M)) + .2, 0.)); vec3 pure = mix(vec3(.60, .60, .585), vec3(.56, .63, .70), smoothstep(.1, .5, steep)); albedo = mix(vec3(dot(m.rgb, vec3(.3, .55, .15))), m.rgb, .72) * .85 * (1. + .20 * rag + grain * .9);
+        float bare2 = clamp(smoothstep(.05, .30, steep) * (.25 + .55 * m.a) + .45 * e.rel * (.4 + .6 * m.a) + .25 * smoothstep(.25, .9, rag) * m.a, 0., .85); albedo = mix(albedo, pure * (1. + .10 * rag + grain * .5), bare2); albedo *= 1. - .30 * smoothstep(.02, .0, steep) * smoothstep(-.2, .5, -rag) * (1. - m.a); albedo *= clamp(1. + .38 * e.mount, .55, 1.2); gloss = .035 * m.a * smoothstep(.0, .5, blot);   // na dnie bruzd zbiera się ciemny pył
+    } else if (U.world == 7) {   // Kallisto: lód przykryty ciemnym pyłem, który zsunął się z iglic i grani
+        vec2 m = textureLod(bodies[7], uv, max(log2(px * 8192. / (4. * M)) + .2, 0.)).rg; vec3 dust = vec3(.42, .365, .30) * m.x * (1. + .24 * rag + grain * 1.2), pure = mix(vec3(.62, .595, .56), vec3(.55, .59, .63), smoothstep(.15, .6, steep)) * (1. + .14 * rag + grain);
+        float bare2 = clamp(max(e.mount * (.25 + .75 * smoothstep(-.45, .55, rag * 1.4 + .35 * steep)), smoothstep(.09, .34, steep) * .75) + .55 * m.y * smoothstep(-.3, .6, rag) + .30 * e.rel, 0., .92); albedo = mix(dust * (1. - .25 * smoothstep(.02, .0, steep)), pure, bare2);
+    } else {
+        vec2 m = textureLod(bodies[5], uv, max(log2(px * 12288. / (4. * M)) + .2, 0.)).rg; float l = clamp((m.x * 255. - 70.) / 130., 0., 1.), stain = clamp(m.y * .85 + .16 * rag + .55 * e.mount * e.mount * smoothstep(-.55, .75, rag + m.y - .1), 0., 1.), crack = 0.;
+        for (uint k = 14u; k <= 20u; k += 3u) { float w = 1. - smoothstep(.012, .045, px * float(1u << k) / M); if (w > 0.) crack = max(crack, plates(toLevel(s, k)) * w * smoothstep(-.5, .3, noise(toLevel(s, k - 2u)).x)); }
+        stain = clamp(stain + crack * .35, 0., 1.);   // mount: bruzda między grzbietami, tam wychodzi brudny lód
+        albedo = mix(vec3(.70, .73, .76), vec3(.36, .215, .125), stain * .85) * (.62 + .55 * l) * (1. + .15 * rag + grain * .9) * (1. - .45 * crack) * (1. + .30 * clamp(e.rel, -1., .6));   // zagłębienia ciemniejsze nawet przy Słońcu nad głową
+        albedo = mix(albedo, vec3(.60, .72, .82), smoothstep(.05, .28, steep) * .45 * (1. - stain)); albedo *= 1. - .30 * smoothstep(.08, .40, steep) * smoothstep(-.4, .6, rag);   // na świeżych stokach lód jest niebieskawy
+        gloss = .07 * smoothstep(-.25, .45, blot) * (1. - stain) * (1. - crack);
+    }
+    n = normalize(n - normalize(vTu) * bump.x - normalize(vTv) * bump.y);
+    { float back = dot(n, v); if (back < .03) n = normalize(n + v * (.03 - back)); }   // na samej krawędzi grzbietu normalna uciekała od kamery i zostawiała czarne kreski
+    float mu0 = max(dot(n, U.sun), 0.), mu = max(dot(n, v), .02), g = acos(clamp(dot(v, U.sun), -1., 1.)), surge = 1. + .45 * exp(-g / .10), rough = mix(mu0, 2. * mu0 / (mu0 + mu), .35), shadow = mu0 > 0. && dist < 400. ? sunShadow(vPos + n * .03) : 1., day = smoothstep(-.02, .02, dot(up, U.sun)), shine = 0.;
+    if (U.world == 5 && dist < 3e4) { vec3 h = normalize(v + U.sun); shine = pow(max(dot(n, h), 0.), 90.) * (.04 + .96 * pow(1. - max(dot(v, h), 0.), 5.)) * 3. * smoothstep(3e4, 3e3, dist); }   // szkliwo na lodzie
+    if (gloss > 0. && mu0 > 0.) {   // droga światła na jeziorze: długa smuga aż po horyzont mówi oku, że to tafla, a nie kałuża
+        vec3 m = normalize(mix(n, up, .75)), h = normalize(v + U.sun); float z = max(dot(m, h), 0.), a2 = (io ? 1. : 6.) * mix(.0025, .012, smoothstep(5., 400., px)), D = a2 / (PI * pow(z * z * (a2 - 1.) + 1., 2.)), F = .05 + .95 * pow(1. - max(dot(v, h), 0.), 5.); shine += min(D * F / (4. * max(dot(m, v), .06)) * PI, 60.) * gloss * (.75 + .5 * blot); }
+    vec3 fill = vec3(.0045, .0043, .0040) * smoothstep(-.05, .3, dot(up, U.sun)) * U.sunSeen + vec3(.00004, .00005, .00007) + NIGHT * .3;
+    if (U.world > 5) fill += .5 * dot(albedo, vec3(.33)) * max(dot(up, U.sun), 0.) * (.25 + .75 * smoothstep(1., .3, dot(n, up))) * U.sunSeen / PI * .45;   // światło odbite od sąsiednich stoków i gruntu
+    outDirect = vec4((albedo * rough * surge + shine * mu0) * shadow * day * U.sunSeen / PI, 0); outAmb = vec4(albedo * (fill * (.6 + .4 * dot(n, up)) + jupiterLight(n, up)), 1); outColor = vec4(glow, 1); outDist = vec2(dist, 1);
+}

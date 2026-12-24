@@ -1,0 +1,67 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Pobocza wokół kamery. MODE 0, 1 i 3: kępki trawy coraz dalej i coraz rzadziej, 2: krawężniki tam, gdzie mapa miasta zmienia się w zieleń albo jezdnię.
+#include "common.glsl"
+#include "ground.glsl"
+#include "cover.glsl"
+#include "verge.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(constant_id=0) const uint MODE = 0u;
+layout(set=0, binding=36, scalar) writeonly buffer Tufts { Tuft tufts[]; };
+layout(set=0, binding=37, scalar) writeonly buffer Curbs { Curb curbs[]; };
+struct Draw { uint vertices, instances, first, base; };
+layout(set=0, binding=17, scalar) buffer Draws { Draw draws[11]; };
+bool visible(vec3 q, float r) { float z = dot(q, U.fwd); return z > -r && abs(dot(q, U.right)) < max(z, 0.) * U.tx + r * 2.2 && abs(dot(q, U.up)) < max(z, 0.) * U.ty + r * 1.5; }
+
+void grass() {
+    const uint K = MODE == 0u ? 26u : MODE == 1u ? 25u : 24u; const float REACH = MODE == 0u ? 9. : MODE == 1u ? 20. : 48.; const int SPAN = MODE == 0u ? 128 : MODE == 1u ? 144 : 168;
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy) - SPAN / 2; Spot c = toLevel(Spot(U.camFace, 24u, U.camX, U.camY, U.camFx, U.camFy), K);
+    Spot r = refit(Spot(c.face, K, uint(int(c.x) + g.x), uint(int(c.y) + g.y), .5, .5)); if (r.g != K) { r = toLevel(r, K); r.fx = r.fy = .5; }
+    vec2 jitter = .45 * vec2(node(r.face, 100u, r.x, r.y), node(r.face, 101u, r.x, r.y)), o = (vec2(g) + .5 + jitter - vec2(c.fx, c.fy)) * exp2(24. - float(K)); vec4 m = U.camInv; float det = m.x * m.w - m.y * m.z;
+    vec2 xy = vec2(m.w * o.x - m.y * o.y, m.x * o.y - m.z * o.x) / det * (1. + U.groundH / U.R); float over = U.h - U.groundH, d = length(vec3(xy, over)); if (d > REACH || !visible(vec3(xy, -over), 1.5 + d * .12)) return;
+    float grow = MODE == 0u ? 1. - smoothstep(6., 9., d) : MODE == 1u ? smoothstep(5., 8., d) * (1. - smoothstep(15., 20., d)) : smoothstep(14., 19., d) * (1. - smoothstep(34., 48., d)); if (grow < .05) return;
+    r.fx += jitter.x; r.fy += jitter.y; vec3 p0 = vec3(xy, U.groundH - U.h); vec4 plan; bool urban = cityMap(p0, .1, plan); float low = 0.;
+    if (urban) { if (plan.z < .22 || plan.x > -.1 || plan.w > -.35 || plan.y > -1.) return; }
+    Ground e = terrain(r, max(d / 60., .02)); if (U.cities > 0) { float h; int i; vec2 uv; float w = cityGround(p0, .5, h, i, uv); e.h = mix(e.h, h, w); e.dx *= 1. - w; e.dy *= 1. - w; } if (e.h < .4) return;
+    vec2 grad = vec2(e.dx, e.dy) / FACE_M; if (dot(grad, grad) > .5) return;
+    Land l = landAt(r, .05, e.h); float sinLat = dot(normalize(p0 + vec3(0, 0, U.R + U.h)), U.axis[2]), lat = degrees(asin(abs(sinLat)));
+    float rich = urban ? 1. : (1. - l.bare) * (1. - l.crop) * (1. - .82 * l.forest) * (l.lake > .4 ? 0. : 1.); if (l.town > .5 && !urban) { Lot lot = lotAt(r); if ((lot.type != 0u && !(lot.type == 2u && vacant(lot, l.skirt)) && l.skirt > .02) || (lot.dense > .34 && l.skirt > .10)) return; }
+    if (U.sky1.x > .30 + .5 * (node(r.face, 107u, r.x, r.y) * .5 + .5)) return;   // spod śniegu wystają tylko pojedyncze kępki
+    float luck = node(r.face, 102u, r.x, r.y) * .5 + .5; bool under = false;
+    if (!urban && l.forest > .5) {   // runo: paprocie w kępach, jagodziny; trawa tylko w prześwitach
+        float patch2 = noise(toLevel(r, 20u)).x * .6 + noise(toLevel(r, 22u)).x * .4; under = MODE != 0u ? luck < smoothstep(-.10, .40, patch2) * (MODE == 1u ? .30 : .55) : luck < smoothstep(-.10, .40, patch2) * .10; if (!under && luck > .30 * smoothstep(.1, -.4, patch2)) return;
+    } else if (luck > rich * (1. - bald(r, .05))) return;
+    uint n = atomicAdd(draws[9].instances, 1u); if (n >= TUFTS) { atomicAdd(draws[9].instances, uint(-1)); return; }
+    float size = node(r.face, 103u, r.x, r.y) * .5 + .5; Tuft t; t.pos = vec3(xy, e.h - U.h - dot(xy, xy) / (2. * U.R)); t.height = (urban ? mix(.055, .125, size) : mix(.10, .34, size * size) * (1. - .5 * l.forest)) * grow; t.seed = uint(int(node(r.face, 104u, r.x, r.y) * 2.5e8)) * 4u + (MODE == 3u ? 2u : MODE); if (noise(toLevel(r, 20u)).x > .25 && node(r.face, 106u, r.x, r.y) > (MODE == 0u ? .982 : MODE == 1u ? .93 : .75)) t.height += 1.;   // pełny metr: znak, że w kępce kwitnie mniszek
+    if (under && node(r.face, 108u, r.x, r.y) * .5 + .5 > U.sky2.y + .12) { atomicAdd(draws[9].instances, uint(-1)); return; }   // paprocie i jagodziny zimą obumierają
+    if (under) { bool fern = noise(toLevel(r, 19u)).x > -.1; t.height = (fern ? mix(.42, .85, size) : mix(.18, .32, size)) * grow; t.height = min(t.height, .89) + (fern ? 2. : 4.); }
+    vec3 col = sqrt(clamp(winterTint(meadow(r, l, lat, .05), 1. - U.sky2.y) * (.8 + .5 * (node(r.face, 105u, r.x, r.y) * .5 + .5)) * 1.7, 0., 1.)); t.color = packUnorm4x8(vec4(col, U.sun.z > 0. ? sunShadow(t.pos + vec3(0, 0, .12) + U.sun * .15) : 0.)); tufts[n] = t;
+}
+
+int town = 0; vec2 eye;   // miasto pod kamerą i położenie kamery w jego osiach
+vec4 planAt(vec2 q) { return cityPlan(town, q / U.city[town].extent * .5 + .5); }
+vec3 spotAt(vec2 q, out float h) {   // punkt na gruncie bez krawężników
+    CityFrame c = U.city[town]; vec3 p = c.pos + c.ax * q.x + c.ay * q.y; float n = float(town == 0 ? textureSize(heightT[0], 0).x : town == 1 ? textureSize(heightT[1], 0).x : town == 2 ? textureSize(heightT[2], 0).x : textureSize(heightT[3], 0).x);
+    h = cityLevel(town, q / c.extent * .5 + .5, n, .5); vec2 e = q - eye; return p + c.az * ((h - U.h - dot(e, e) / (2. * U.R)) - p.z) / c.az.z;
+}
+float field(vec4 m, int ch) { return ch == 0 ? m.z : m.x; }
+void side(int ch, vec4 v, vec2 q[4], vec4 mid) {
+    float s[4] = float[](v.x, v.y, v.z, v.w); vec2 cut[4]; int n = 0;
+    for (int k = 0; k < 4; k++) { int j = (k + 1) & 3; if ((s[k] > 0.) != (s[j] > 0.)) cut[n++] = mix(q[k], q[j], s[k] / (s[k] - s[j])); }
+    for (int k = 0; k + 1 < n; k += 2) {
+        vec2 a = cut[k], b = cut[k + 1], ga, gb; if (distance(a, b) < .004) continue; const float E = .35;
+        ga = vec2(field(planAt(a + vec2(E, 0)), ch) - field(planAt(a - vec2(E, 0)), ch), field(planAt(a + vec2(0, E)), ch) - field(planAt(a - vec2(0, E)), ch)); gb = vec2(field(planAt(b + vec2(E, 0)), ch) - field(planAt(b - vec2(E, 0)), ch), field(planAt(b + vec2(0, E)), ch) - field(planAt(b - vec2(0, E)), ch));
+        if (length(ga) < .05 || length(gb) < .05) continue; ga = normalize(ga); gb = normalize(gb); if (ch == 1) { ga = -ga; gb = -gb; }
+        float h; Curb c; c.a = spotAt(a, h); c.b = spotAt(b, h); if (!visible(c.a, 2.5)) continue; CityFrame f = U.city[town]; c.na = f.ax * ga.x + f.ay * ga.y; c.nb = f.ax * gb.x + f.ay * gb.y;
+        bool wide = abs(a.x - b.x) > abs(a.y - b.y); vec2 base = floor(eye / 64.) * 64.; c.ua = wide ? a.x - base.x : a.y - base.y; c.ub = wide ? b.x - base.x : b.y - base.y; c.kind = uint(ch);
+        uint i = atomicAdd(draws[10].instances, 1u); if (i >= CURBS) { atomicAdd(draws[10].instances, uint(-1)); return; } curbs[i] = c;
+    }
+}
+void edges() {
+    if (U.h - U.groundH > 60.) return; bool found = false; for (int i = 0; i < U.cities && !found; i++) { vec3 q = -U.city[i].pos; eye = vec2(dot(q, U.city[i].ax), dot(q, U.city[i].ay)); if (max(abs(eye.x), abs(eye.y)) < U.city[i].extent * .985) { town = i; found = true; } } if (!found) return;
+    vec2 lo = floor(eye) + vec2(ivec2(gl_GlobalInvocationID.xy) - 80); vec2 q[4] = vec2[](lo, lo + vec2(1, 0), lo + vec2(1, 1), lo + vec2(0, 1)); if (distance(lo, eye) > 80.) return;
+    vec4 mid = planAt(lo + .5); if (min(abs(mid.z), abs(mid.x)) > 1.3 || mid.y > -2.2 || mid.w > -.15) return;
+    vec4 m0 = planAt(q[0]), m1 = planAt(q[1]), m2 = planAt(q[2]), m3 = planAt(q[3]); side(0, vec4(m0.z, m1.z, m2.z, m3.z), q, mid);
+    if (U.oldOn > 0. && distance(lo, vec2(dot(U.oldTown - U.city[town].pos, U.city[town].ax), dot(U.oldTown - U.city[town].pos, U.city[town].ay))) < 330.) return; side(1, vec4(m0.x, m1.x, m2.x, m3.x), q, mid);
+}
+void main() { if (MODE == 2u) edges(); else grass(); }

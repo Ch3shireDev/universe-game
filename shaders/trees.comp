@@ -1,0 +1,88 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Sadzenie drzew wokół kamery. Każda kratka 9,5 m ma najwyżej jedno drzewo, wylosowane z jej numeru, więc las jest
+// zawsze taki sam, choć nigdzie nie jest zapisany. CLUMP: to samo dla kęp w kratkach 38 m, od 2 do 10 km.
+#include "common.glsl"
+#include "ground.glsl"
+#include "cover.glsl"
+#include "trees.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(constant_id=0) const uint CLUMP = 0u;
+layout(set=0, binding=16, scalar) writeonly buffer Trees { Tree trees[]; };
+struct Draw { uint vertices, instances, first, base; };
+layout(set=0, binding=17, scalar) buffer Draws { Draw draws[11]; };
+const int SPAN = 640; const uint K = CLUMP == 1u ? 18u : 20u;
+const float REACH = CLUMP == 1u ? FAR_CLUMPS : FAR_TREES;
+
+void put(uint lod, Tree t) {
+    uint i = atomicAdd(draws[lod].instances, 1u);
+    if (i >= CAP[lod]) { atomicAdd(draws[lod].instances, uint(-1)); return; }
+    trees[START[lod] + i] = t;
+}
+struct Bush { float x, y, z, size; uint city; };                  // jak w src/city.hpp
+layout(set=0, binding=38, scalar) readonly buffer Bushes { Bush bushes[]; };
+void hedge() {   // krzaki w donicach ze stałej listy
+    if (gl_GlobalInvocationID.y > 0u || (gl_GlobalInvocationID.x & 7u) > 0u) return; Bush b = bushes[gl_GlobalInvocationID.x >> 3]; CityFrame c = U.city[b.city]; Tree t; float k = 1. + b.z / U.R;
+    t.pos = c.pos + c.ax * b.x * k + c.ay * b.y * k + c.az * (b.z - (b.x * b.x + b.y * b.y) / (2. * U.R)); t.seed = (gl_GlobalInvocationID.x >> 3) * 7919u + 13u; float d = length(t.pos), z = dot(t.pos, U.fwd); if (d > 260.) return;
+    t.kind = 5u; t.radius = b.size; t.height = b.size * 1.9; t.shade = 0.; if (d < 60. && U.sun.z > .02) put(4u, t); if (z > -1. && abs(dot(t.pos, U.right)) < max(z, 0.) * U.tx + 1.5) put(d < 2.6 ? 0u : d < 70. ? 1u : 2u, t);
+}
+void main() {
+    if (CLUMP == 2u) { hedge(); return; }
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy) - SPAN / 2;
+    Spot c = toLevel(Spot(U.camFace, 24u, U.camX, U.camY, U.camFx, U.camFy), K);
+    Spot s = Spot(c.face, K, uint(int(c.x) + g.x), uint(int(c.y) + g.y), .5, .5);
+    Spot r = refit(s); if (r.g != K) { r = toLevel(r, K); r.fx = r.fy = .5; }   // za krawędzią ściany sześcianu
+    vec2 jitter = .40 * vec2(node(r.face, 60u, r.x, r.y), node(r.face, 61u, r.x, r.y));
+    vec2 o = (vec2(g) + .5 + jitter - vec2(c.fx, c.fy)) * exp2(float(24u - K)); vec4 m = U.camInv; float det = m.x * m.w - m.y * m.z;
+    vec2 xy = vec2(m.w * o.x - m.y * o.y, m.x * o.y - m.z * o.x) / det * (1. + U.groundH / U.R);
+    float flatD = length(xy), over = U.h - U.groundH, d = length(vec2(flatD, over));
+    if (d > REACH || (CLUMP == 1u && d < 1900.)) return;
+    // Ostrosłup widzenia na boki, z zapasem na nieznaną jeszcze wysokość gruntu.
+    vec3 q = vec3(xy, -over); float slack = 45. + d * .25, z = dot(q, U.fwd);
+    bool seen = z > -slack && abs(dot(q, U.right)) < max(z, 0.) * U.tx + slack * 1.6, casts = CLUMP == 0u && flatD < 270. && over < 200. && U.sun.z > .02;
+    if (!seen && !casts) return;
+
+    r.fx += jitter.x; r.fy += jitter.y;
+    vec4 ca, cb; coverAt(r, ca, cb); if (ca.x + ca.y + ca.z + ca.w + cb.x < .05 && U.cities == 0) return;
+    float luck = node(r.face, 62u, r.x, r.y) * .5 + .5;
+    Land l = landAt(r, CLUMP == 1u ? 6. : 1., 1.);
+    float chance = l.wild * .94 + (1. - l.wild) * (l.town * .05 + (1. - l.town) * (l.crop * .003 + (1. - l.crop) * (.010 + .05 * l.ca.x) * (1. - l.bare)));
+    vec4 plan; bool inTown = cityMap(vec3(xy, U.groundH - U.h), .5, plan); if (!inTown && l.way < (CLUMP == 1u ? 24. : 12.5)) return; if (inTown) {   // w mieście: parki, szpalery przy ulicach, podwórza
+        if (U.oldOn > 0. && length(vec3(xy, U.groundH - U.h).xy - U.oldTown.xy) < 58.) return;   // Rynek jest brukowany
+        if (CLUMP == 1u || plan.x > -1.2 || plan.y > -1.5 || plan.w > -3.2) return;
+        chance = plan.z > .5 ? .30 + .45 * l.ca.x : plan.x > -3.4 ? .22 : .014;
+    } else if (l.town > .5) {             // wymyślone miasto: podwórza i ogrody, nigdy w domu ani na jezdni
+        if (CLUMP == 1u) return; Lot lot = lotAt(r); bool open2 = lot.type == 2u && vacant(lot, l.skirt); if ((lot.type == 2u && !open2) || (lot.type == 1u && streetDepth(lot) > -2.2)) return; chance = (lot.type == 1u ? .16 : lot.dense > .34 ? .45 : .30) + .30 * smoothstep(.20, .0, l.skirt) * (.4 + l.ca.x);
+    }
+    if (CLUMP == 1u) chance = l.wild > .25 ? smoothstep(.15, .75, l.wild) : 0.;
+    // Krzaki: podszyt lasu, żywopłoty i samosiejki tam, gdzie nie wyrosło drzewo.
+    bool shrub = false; if (luck > chance) { if (CLUMP == 1u || d > 320.) return; float more = l.wild > .06 && l.wild < .85 && l.town < .5 ? .16 : l.forest > .5 ? .06 : plan.z > .5 ? .16 : l.town > .5 ? .10 : .05 * l.shrub + .02 * (1. - l.bare) * (1. - l.crop); if (plan.x > -900. && U.cities > 0 && plan.w > -11.9 && plan.z < .8) return; if (luck > chance + more) return; shrub = true; }
+    Ground e = terrain(r, max(d / 60., .5)); if (U.cities > 0) { float c; int i; vec2 uv; float w = cityGround(vec3(xy, U.groundH - U.h), 1., c, i, uv); e.h = mix(e.h, c, w); e.dx *= 1. - w; e.dy *= 1. - w; } if (e.h <= .5 || l.lake > .4) return;
+    vec2 grad = vec2(e.dx, e.dy) / FACE_M; if (dot(grad, grad) > 1.1) return;   // ze ścian drzewa spadają
+
+    Tree t; t.pos = vec3(xy, e.h - U.h - flatD * flatD / (2. * U.R));
+    q = t.pos + vec3(0, 0, 10); z = dot(q, U.fwd); float room = 30.;
+    seen = z > -room && abs(dot(q, U.right)) < max(z, 0.) * U.tx + room * 2.2 && abs(dot(q, U.up)) < max(z, 0.) * U.ty + room * 1.3;
+    float sinLat = dot(normalize(t.pos + vec3(0, 0, U.R + U.h)), U.axis[2]), lat = degrees(asin(abs(sinLat))), size = node(r.face, 63u, r.x, r.y) * .5 + .5, pick = node(r.face, 64u, r.x, r.y) * .5 + .5;
+    if (bestMonth(sinLat < 0. ? -lat : lat, e.h) < 9.) return;   // za zimno na drzewa: tundra, hale, lądolód
+    float needle = smoothstep(40., 64., lat + e.h * .010), wet = smoothstep(.45, .8, l.ca.x);
+    if (l.town > .5 || plan.x > -12. || plan.w > -12.) needle *= .15;   // w miastach głównie drzewa liściaste
+    t.kind = lat < 24. ? (pick < wet ? 2u : (l.forest > .5 ? 4u : 3u)) : (pick < needle * .95 ? 1u : 0u);
+    t.height = t.kind == 1u ? mix(11., 27., size) : t.kind == 2u ? mix(20., 42., size * size) : t.kind == 3u ? mix(5., 10., size) : mix(10., 22., size);
+    if (l.town < .5 && CLUMP == 0u) t.height *= mix(mix(.42, .85, luck / max(chance, .01)), 1., smoothstep(.10, .80, l.wild));   // na skraju rosną młodsze i niższe drzewa
+    t.height *= mix(1., .55, smoothstep(62., 70., lat));                        // przy granicy tundry lasy karleją
+    t.radius = t.kind == 1u ? t.height * .15 + .8 : t.kind == 2u ? t.height * .15 + 2.2 : t.kind == 3u ? t.height * .55 : t.height * .20 + 1.6;
+    if (t.kind == 0u) { float slim = node(r.face, 67u, r.x, r.y) * .5 + .5; t.radius *= mix(.66, 1.22, slim); t.height *= mix(1.18, .92, slim); }   // smukłe i rozłożyste
+    if (shrub) { t.kind = 5u; t.height = mix(.9, 2.3, size * size); t.radius = t.height * mix(.45, .75, pick) + .15; t.seed = uint(int(node(r.face, 65u, r.x, r.y) * 1e9)); t.shade = l.forest * .5; t.height *= smoothstep(320., 270., d); if (seen) put(d < 16. ? 0u : d < 130. ? 1u : 2u, t); if (casts && d < 90.) put(4u, t); return; }
+    if (CLUMP == 1u) {
+        t.height = (t.kind == 1u ? 17. : t.kind == 2u ? 29. : t.kind == 3u ? 7. : 15.) * (.85 + .3 * size) * mix(1., .55, smoothstep(62., 70., lat)); t.radius = 27.;
+        float gone = FAR_CLUMPS * (.80 + .20 * pick); t.height *= smoothstep(1900., 2700., d) * smoothstep(gone, gone * .90, d); t.kind += 8u;   // wyrastają pod koronami, zanim znikną drzewa
+        t.seed = uint(int(node(r.face, 65u, r.x, r.y) * 1e9)); t.shade = 1.; if (seen) put(5u, t); return;
+    }
+    float gone = FAR_TREES * (.72 + .28 * (node(r.face, 66u, r.x, r.y) * .5 + .5)); if (d > gone) return;   // każde drzewo znika gdzie indziej, więc nie ma linii
+    t.height *= smoothstep(gone, gone * .93, d);
+    t.seed = uint(int(node(r.face, 65u, r.x, r.y) * 1e9)); t.shade = l.forest;
+    float a = d * (.92 + .16 * pick);                                           // każde drzewo zmienia szczegółowość gdzie indziej
+    if (seen) put(a < 34. ? 0u : a < 380. ? 1u : a < 1100. ? 2u : 3u, t);
+    if (casts) put(4u, t);
+}

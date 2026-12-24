@@ -1,0 +1,165 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Składanie obrazu: teren z rasteryzacji, atrapy, powietrze, gwiazdy, oko, napisy.
+#include "common.glsl"
+#include "clouds.glsl"
+#include "air.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=24, rgba16f) uniform writeonly image2D hdrI;
+layout(set=0, binding=6, scalar) buffer Eye { uint bins[64]; uint total; float below, dust; vec4 local; float cover; } E;
+
+// Odległość do planety. Postać wzoru zależy od wysokości, bo każda traci cyfry gdzie indziej.
+// Pozostałe ciała na niebie: Księżyc, Ziemia i Mars, z prawdziwą fazą. a: krycie tarczy. Tarcza mniejsza niż piksel świeci jak gwiazda.
+layout(set=0, binding=50) uniform sampler2D bodies[8];
+#include "gas.glsl"
+#include "jovecloud.glsl"
+#include "plume.glsl"
+#include "thinair.glsl"
+#include "jupiterlight.glsl"
+vec3 body(int i, vec3 d, out float a) {
+    vec3 C = U.other[i]; if (U.otherId[i] == 3) { vec3 A = U.otherAx[i * 3 + 2]; C += A * (.06937 * dot(C, A)); d = normalize(d + A * (.06937 * dot(d, A))); }   // spłaszczenie: liczymy w przestrzeni, w której Jowisz jest kulą
+    float R = U.otherR[i], far = length(C), b = dot(C, d); int id = U.otherId[i]; a = 0.; if (b <= 0.) return vec3(0); vec3 P = C - d * b; float r = length(P), px = b * 2. * U.ty / float(U.res.y); if (r > R + px * 1.6) return vec3(0);
+    float tiny = smoothstep(1.6, .5, R / px); a = mix(clamp((R - r) / px + .5, 0., 1.), exp(-pow(r / (px * .62), 2.)), tiny); vec3 dot2 = (id == 3 ? vec3(1.05, .97, .86) : id == 0 ? vec3(.75, .88, 1.1) : id == 1 || id > 3 ? vec3(1., .97, .92) : vec3(1.25, .80, .48)) * .055 * clamp(R / far * 3e4, .12, 6.); r = min(r, R * .99999);
+    vec3 n = -(P + d * sqrt(R * R - r * r)) / R; n = normalize(n); vec3 q = vec3(dot(n, U.otherAx[i * 3]), dot(n, U.otherAx[i * 3 + 1]), dot(n, U.otherAx[i * 3 + 2])); vec2 uv = vec2(atan(q.y, q.x) / (2. * PI) + .5, .5 - asin(clamp(q.z, -1., 1.)) / PI); float mu0 = dot(n, U.sun), mu = max(dot(n, -d), .02), size = 2. * PI * R; vec3 c;
+    if (id == 1) { vec2 s = textureLod(bodies[0], uv, max(log2(px / size * 8192.) + .2, 0.)).rg; float l = pow(s.x, 2.2) * .27, m = max(mu0, 0.), g = acos(clamp(dot(-d, U.sun), -1., 1.)); c = l * vec3(1., .965, .90) * mix(m, 2. * m / (m + mu), .6) * (1. + .5 * exp(-g / .12)) / PI + l * vec3(.7, .9, 1.2) * 2.5e-5; }   // na ciemnej stronie światło odbite od Ziemi
+    else if (id == 3) { q.z /= 1.06937; float re; c = joveColor(normalize(q), px, vec2(0), re); c = c * pow(clamp(mu0 + .012, 0., 1.), .96) * mix(1., pow(mu, .30), .75) * .96 / PI * moonShade(C + n * R); }
+    else if (id == 4) { vec4 m = textureLod(bodies[4], uv, max(log2(px / size * 8192.) + .2, 0.)); c = m.rgb * .80 * max(mu0, 0.) / PI + vec3(1., .30, .055) * .012 * smoothstep(.12, .6, m.a) + m.rgb * vec3(1., .9, .76) * .003 * max(q.x, 0.); }   // jeziora lawy świecą też po nocnej stronie
+    else if (id == 5) { vec2 m = textureLod(bodies[5], uv, max(log2(px / size * 12288.) + .2, 0.)).rg; c = mix(vec3(.70, .73, .76), vec3(.36, .215, .125), m.y * .85) * (.62 + .55 * clamp((m.x * 255. - 70.) / 130., 0., 1.)) * (max(mu0, 0.) + .001 * max(q.x, 0.)) / PI; }
+    else if (id == 6) { c = textureLod(bodies[6], uv, max(log2(px / size * 8192.) + .2, 0.)).rgb * .85 * (max(mu0, 0.) + .0006 * max(q.x, 0.)) / PI; }
+    else if (id == 7) { c = vec3(.40, .355, .30) * textureLod(bodies[7], uv, max(log2(px / size * 8192.) + .2, 0.)).r * (max(mu0, 0.) + .0003 * max(q.x, 0.)) / PI; }
+    else if (id == 2) { c = textureLod(bodies[2], uv, max(log2(px / size * 8192.) + .2, 0.)).rgb * .80; float rim = pow(1. - mu, 4.); for (int k = 0; k < int(U.dust.z); k++) { float r2 = U.dustIs[k].x; c = mix(c, DUST_TINT, (1. - exp(-U.dustIs[k].y * .7)) * smoothstep(0., .5 * r2, r2 - length(q - U.dustAt[k].xyz) * R)); } c = mix(c, vec3(.42, .30, .20), .10 + .55 * rim) * max(mu0 + .03, 0.) / 1.03 / PI; }
+    else { c = textureLod(bodies[1], uv, max(log2(px / size * 1024.), 0.)).rgb; c *= c; vec4 w = textureLod(tex[T_WEATHER], uv, 0.); float cloud = smoothstep(.42, .75, w.r), rim = pow(1. - mu, 3.); c = mix(c, vec3(.72), cloud * .85); c = mix(c + vec3(.012, .030, .070), vec3(.20, .34, .62), rim * .6); c = c * max(mu0 + .06, 0.) / 1.06 / PI + vec3(1., .62, .30) * 4e-5 * smoothstep(.0, -.2, mu0) * (1. - cloud); }
+    return mix(c, dot2, tiny);
+}
+float ground(vec3 d) {
+    if (d.z >= 0.) return -1.;
+    float D = U.R + U.h, b = D * d.z;
+    float disc = U.h < U.R ? b * b - U.cc : U.R * U.R - D * D * dot(d.xy, d.xy);
+    return disc < 0. ? -1. : U.cc / (sqrt(disc) - b);
+}
+vec3 stars(vec3 d) { // mapa w układzie nieba: rektascensja rośnie w lewo, 0h na środku
+    vec3 v = normalize(U.starE * d.x + U.starN * d.y + U.starU * d.z);
+    vec2 uv = vec2(.5 - atan(v.y, v.x) / (2. * PI), .5 - asin(clamp(v.z, -1., 1.)) / PI);
+    vec3 s = textureLod(tex[T_STARS], uv, 0.).rgb;
+    if (U.world == 0 && U.h < 9e4) {   // Z ziemi Droga Mleczna to ledwie widoczna smuga. Poświatę od gwiazd odróżnia to, że sąsiednie miejsca świecą tak samo; gwiazdy zostają.
+        vec2 o = 7. / vec2(textureSize(tex[T_STARS], 0)); vec3 mist2 = min(min(s, textureLod(tex[T_STARS], uv + vec2(o.x, o.y * .4), 0.).rgb), min(textureLod(tex[T_STARS], uv - vec2(o.x * .5, o.y), 0.).rgb, textureLod(tex[T_STARS], uv + vec2(-o.x, o.y * .9), 0.).rgb)); float up = smoothstep(3e4, 9e4, U.h); vec3 lw = vec3(.3, .5, .2); vec3 point = s * max(dot(s - mist2 * 2.1, lw), 0.) / max(dot(s, lw), 1e-9); s = mix(point * .9 + mix(vec3(dot(mist2, vec3(.333))), mist2, .35) * .085, s, up); }
+    return pow(s, vec3(1.15));
+}
+
+// Mokry grunt: odbicie z gotowego obrazu tej klatki. Promień idzie po głębi ekranu; gdy ucieknie, pokazuje niebo z chmurami.
+vec3 lit(ivec2 q) { return texelFetch(tex[T_SOLID], q, 0).rgb + texelFetch(tex[T_AMB], q, 0).rgb * (U.rt > 0. ? texelFetch(tex[T_GI], q >> 1, 0).rgb : vec3(1)) + texelFetch(tex[T_DIRECT], q, 0).rgb * max(texelFetch(tex[T_SHADE], q >> 1, 0).r, 0.); }
+bool project(vec3 q, out vec2 uv) { float z = dot(q, U.fwd); uv = vec2(dot(q, U.right) / U.tx, -dot(q, U.up) / U.ty) / max(z, 1e-4) * .5 + .5; return z > .05 && all(greaterThan(uv, vec2(0))) && all(lessThan(uv, vec2(1))); }
+ivec2 texel(vec2 uv) { return clamp(ivec2(uv * vec2(U.res) + U.jitter), ivec2(0), U.res - 1); }   // piksel i pokazuje kierunek przesunięty o drganie siatki; bez tego odbicie gasło co trzecią klatkę
+float depthAt(vec2 uv) { vec2 z = texelFetch(tex[T_DIST], texel(uv), 0).xy; return z.y > .5 ? z.x / z.y : 1e9; }
+vec3 reflection(vec3 P, vec3 d, float rough) {
+    float mu = U.sun.z, t = .04 + .004 * length(P), last = 0.; vec2 uv = vec2(.5), edge; bool hit = false, on = true, hidden = false; float zEnd = 0., bias = 2.4 * U.ty / float(U.res.y) / max(d.z, .01);   // tyle głębi mieści piksel na gruncie widzianym pod tym kątem
+    float grow = rough > .5 ? 1.62 : 1.30;   // na wilgotnym bruku odbicie i tak jest rozmyte, więc wystarczy połowa kroków
+    for (int i = 0; i < 30 && t < 500.; i++) {
+        vec3 q = P + d * t; on = project(q, uv); zEnd = dot(q, U.fwd); if (!on) break; float gap = length(q) - depthAt(uv);
+        if (gap > min(bias * length(q), .4 + .03 * length(q)) && gap < (t - last) * 1.6 + .25 + .02 * t) { hit = true; break; }
+        hidden = gap > 0.;
+        last = t; t *= grow; t += .02;
+    }
+    vec3 town = vec3(.20, .185, .165) * (skylight(max(U.h, 0.), mu) + sunlight(max(U.h, 0.), mu) * max(mu, 0.) * .55) / PI, T, sky = atmosphere(d, -1., rough > .5 ? 4 : 8, T); vec4 cl = vec4(skylight(max(U.h, 0.), mu) * .42, .45);
+    vec2 off = uv, out2 = clamp(uv, vec2(.002), vec2(.998)); bool seen = project(d * 1e5, uv); if (U.clouds != 0) { if (seen) { edge = min(uv, 1. - uv); vec4 real = texelFetch(tex[(U.frame & 1u) == 0u ? T_HIST0 : T_HIST1], ivec2(uv * vec2((U.res + 1) / 2 - 1)), 0); cl = mix(cl, real, smoothstep(0., .12, min(edge.x, edge.y))); } sky = sky * cl.a + cl.rgb; }
+    // Promień uciekł za brzeg kadru albo zginął za kimś: bierzemy to, co widać najbliżej, a nie niebo, bo dawało niebieskie obwódki.
+    vec3 miss = sky; if (!on) { if (zEnd > .05) { vec2 past = abs(off - out2); if (depthAt(out2) < 1e8) miss = mix(lit(ivec2(out2 * vec2(U.res))), mix(sky, town, .5), smoothstep(.0, .30, max(past.x, past.y))); } else miss = mix(sky, town, smoothstep(.7, .3, d.z)); } else if (hidden) miss = town; if (!hit) return miss;
+    float a = last, b = t; for (int i = 0; i < 5; i++) { float m = (a + b) * .5; vec3 q = P + d * m; project(q, uv); if (length(q) > depthAt(uv)) b = m; else a = m; }
+    project(P + d * b, uv); edge = min(uv, 1. - uv); vec2 at = uv * vec2(U.res) + U.jitter; vec3 c = lit(texel(uv));
+    if (rough > 0.) {   // na mokrym bruku odbicie jest rozciągnięte w pionie
+        float s = rough * b / max(length(P) + b, .1) * float(U.res.y) * .10; vec3 sum = c; float w = 1.; for (int i = 1; i < 4; i++) for (int k = -1; k < 2; k += 2) { ivec2 q = clamp(ivec2(at + vec2(.18 * s * float(((i * 5) & 3) - 1), s * float(i * k) * .5)), ivec2(0), U.res - 1); vec2 z = texelFetch(tex[T_DIST], q, 0).xy; vec3 l = z.y > .5 ? lit(q) : sky; float g = 1. - float(i) * .18; sum += l * g; w += g; } c = sum / w;
+    }
+    return mix(miss, c, smoothstep(0., .04, min(edge.x, edge.y)));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, U.res))) return;
+    vec3 dir = ray(vec2(p) + .5), solid = texelFetch(tex[T_SOLID], p, 0).rgb, amb = texelFetch(tex[T_AMB], p, 0).rgb;
+    vec2 g = texelFetch(tex[T_DIST], p, 0).xy;            // średnia po próbkach: odległość i pokrycie
+    float cover = g.y, dist = cover > 0. ? g.x / cover : 0.;
+    if (cover > 0.) {   // cień z połowy rozdzielczości: liczą się tylko próbki z tej samej odległości
+        vec2 f = vec2(p & 1) * .5; float sum = 0., w = 0., w2 = 0., rim = 0.; vec2 soft = vec2(0); vec3 gi = vec3(0);
+        for (int i = 0; i < 4; i++) {
+            ivec2 o = ivec2(i & 1, i >> 1), q = min((p >> 1) + o, (U.res + 1) / 2 - 1); vec2 b = mix(1. - f, f, vec2(o)), c = texelFetch(tex[T_DIST], min(q * 2, U.res - 1), 0).xy;
+            float k = (b.x * b.y + 1e-3) / (.002 + abs((c.y > 0. ? c.x / c.y : 1e9) / dist - 1.));
+            vec4 sh = texelFetch(tex[T_SHADE], q, 0); rim += sh.a * k; float v = sh.r; soft += sh.gb * k; gi += U.rt > 0. ? texelFetch(tex[T_GI], q, 0).rgb * k : vec3(0); w2 += k;
+            if (v >= 0.) { sum += v * k; w += k; }
+        }
+        // Pod chmurami światło z góry jest białe, a nie błękitne jak z czystego nieba.
+        soft /= max(w2, 1e-6); float rt = rtShare(dist); vec3 tint = mix(vec3(1), mix(vec3(1.34, 1.14, .92), vec3(1), smoothstep(.1, .9, soft.y)), exp(-max(U.h, 0.) / 4000.));
+        solid = solid * tint * soft.x + amb * tint * (U.world == 2 && U.clouds != 0 ? dustAmbient(dir * dist) : vec3(1)) * mix(vec3(soft.x), gi / max(w2, 1e-6) * mix(1., soft.x, .45), rt);   // drobne kąty dokłada zasłonięcie z obrazu, bo filtr je wygładza
+        solid += texelFetch(tex[T_DIRECT], p, 0).rgb * (w > 0. ? sum / w : 0.); solid *= 1. + .55 * rim / max(w2, 1e-6);   // starte krawędzie są jaśniejsze
+    }
+    float water = cover > 0. ? texelFetch(tex[T_DIRECT], p, 0).a : 0.;
+    water *= 1. - .92 * smoothstep(35., 110., dist);   // daleko promień ślizga się po ulicy i co klatkę trafia w co innego
+    if (water > .02 && U.h - U.groundH < 400.) {
+        vec3 P = dir * dist, up = normalize(P + vec3(0, 0, U.R + U.h)); float nv = max(-dot(dir, up), 0.), F = (.02 + .98 * pow(1. - nv, 5.)) * water; vec3 d = reflect(dir, up);
+        vec3 mirror = reflection(P, d, 1. - smoothstep(.5, .9, water)) * cover; float most = 2.2 * dot(skylight(max(U.h, 0.), U.sun.z), vec3(.333)) / PI + 4. * dot(solid, vec3(.333)), bright = dot(mirror, vec3(.333)); if (bright > most) mirror *= most / bright; solid = mix(solid, mirror, min(F, .75));
+    }
+    if (p == U.res / 2) { E.below = dist; if (U.world == 2 && U.clouds != 0) E.dust = dustAbove(vec3(0), max(U.h, 0.), 400.); if (U.world == 0) { vec4 k = climateAt(planetDir(vec3(0))), w = weather(vec3(0)); E.local = k; E.local.y *= 1. - smoothstep(.5, 1., U.h / slab(w).y); E.cover = w.r; } }   // pył nad kamerą razem z kłębami: czytają go ekspozycja, napisy i dźwięk
+    if (cover < 1. && U.world != 3) { float t = ground(dir); if (t > 0.) { solid += (1. - cover) * vec3(.01); dist = mix(t, dist, cover); cover = 1.; } } // szczelina tuż przy horyzoncie
+    // Atrapy: cztery próbki na piksel.
+    float boxSun = 1.; vec3 bc = vec3(0); float bt = 0., bn = 0.;
+    const vec2 S[4] = vec2[](vec2(.125, .625), vec2(.375, .125), vec2(.625, .875), vec2(.875, .375));
+    for (int i = 0; i < 4; i++) {
+        vec3 d = ray(vec2(p) + S[i]), k; float t = cover > 0. ? dist : 1e30; bool hit = false;
+        for (int j = 0; j < U.boxes; j++) if (block(U.box[j], vec3(0), d, t, k)) hit = true;
+        if (hit) { if (i == 0 || bn == 0.) boxSun = cloudShadow(d * t, max(U.h + t * d.z, 0.), 100.); bc += k * mix(.35, 1., boxSun) * .25; bt += t * .25; bn += .25; }
+    }
+    solid = solid * (1. - bn) + bc; dist = dist * cover * (1. - bn) + bt; cover = cover * (1. - bn) + bn;
+    if (cover > 0.) dist /= cover;
+
+    vec3 c = vec3(0), T, L; vec2 at = (vec2(p) + .5) / vec2(U.res); const vec3 LUMA = vec3(.2126, .7152, .0722); float seen = 0.;   // seen: ile tła dociera bez rozproszenia
+    vec3 gloom = U.world == 2 && U.clouds != 0 ? dustDown(U.dust.y) : vec3(1);   // w środku burzy także zwykłe powietrze przed nami jest słabiej oświetlone
+    if (cover > 0.) { L = gloom * atmosphere(dir, dist, U.h > 15e3 ? 40 : dist < 1500. ? 6 : dist < 15e3 ? 12 : 28, T); c += solid * T + L * cover; seen += dot(T, LUMA) * cover; }
+    if (U.world == 2 && cover > .02 && cover < 1. && U.h < 40e3 && U.dust.z > 0.) { c /= cover; seen /= cover; cover = 1.; }   // na skraju wzgórza niebo zza pyłu prześwitywałoby jasną obwódką
+    if (cover < 1.) {
+        L = atmosphere(dir, -1., 40, T); seen += dot(T, LUMA) * (1. - cover);
+        float a = acos(clamp(dot(dir, U.sun), -1., 1.));
+        // Gwiazdy są podbite względem prawdziwej jasności, więc gasną według jasności nieba, jak dla oka.
+        float glow = dot(L, vec3(.2126, .7152, .0722)) * 7.;
+        float disc = 0.; vec4 smoke = vec4(0, 0, 0, 1); vec3 globe = vec3(0); for (int i = 0; i < 7; i++) { float k; vec3 one = body(i, dir, k); globe = mix(globe, one, k); disc = max(disc, k); if (U.otherId[i] == 4 && length(U.other[i]) < 1.5e9) smoke = plumes(dir, 4, U.other[i], U.otherR[i], U.otherAx[i * 3], U.otherAx[i * 3 + 1], U.otherAx[i * 3 + 2], 1e30); else smoke = mix(smoke, vec4(0, 0, 0, 1), k); }
+        // Pióropusze leżą w tej samej kolejności co tarcze, więc bliższa je zasłania.
+        if (disc > 0. && disc < 1.) globe /= max(disc, 1e-3); float veil = glow * 70.; globe *= mix(1., 1. / (1. + veil * veil), step(dot(globe, vec3(.333)), .02)); c += (L + T * mix(60. * (1. - smoothstep(.0044 * U.sunSize, .0049 * U.sunSize + .0002, a)) + stars(dir) * .08 / (1. + pow(glow * 70., 2.)), globe, disc)) * (1. - cover); if (smoke.a < 1.) c = c * smoke.a + smoke.rgb * (1. - cover);
+    }
+    if (U.world > 3) { if (U.h < 26e3 || dir.z < 0.) { vec4 s = vapour(dir, cover > .5 ? dist : 1e30, fract(52.9829189 * fract(dot(vec2(p) + 5.588238 * float(U.frame & 63), vec2(.06711056, .00583715))))); c = c * s.a + s.rgb; } c += airglow(dir, cover > .5); }
+    if (U.world == 4 || U.world == 5) { vec4 s = plumes(dir, U.world, vec3(0, 0, -U.R - U.h), U.R + (U.world == 4 ? 4e3 : 2e3), U.axis[0], U.axis[1], U.axis[2], cover > .5 ? dist : 1e30); c = c * s.a + s.rgb; }
+    if (U.world == 3) { vec4 g = jove(dir); c = c * (1. - g.a) + g.rgb; if (p == U.res / 2) { E.below = g.a > .5 ? max(abs(U.h), 100.) : 1e9; if (U.clouds != 0) { vec3 e = joveDensity(U.drift, U.h, joveSite(vec3(0)), 300.); E.dust = (e.x + e.y + e.z) * 1e3; } } }
+    // Chmury z połowy rozdzielczości, z pominięciem próbek zza innej krawędzi.
+    float open = 1.; vec4 fog = vec4(0, 0, 0, 1); bool misty = airStrength() > 0.;
+    if (misty) { fog = airAt(at, cover > 0. ? mix(airReach(), dist, cover) : airReach()); c = haze(c, fog, 1.); seen *= fog.a; }
+    if (U.clouds != 0) {
+        int now = (U.frame & 1u) == 0u ? T_HIST0 : T_HIST1; ivec2 n = (U.res + 1) / 2; vec2 f = vec2(p & 1) * .5; vec4 cl = vec4(0); float w = 0., far = 0., fw = 1e-9;
+        for (int i = 0; i < 4; i++) {
+            ivec2 o = ivec2(i & 1, i >> 1), q = min((p >> 1) + o, n - 1); vec2 b = mix(1. - f, f, vec2(o)), z = texelFetch(tex[T_DIST], min(q * 2, U.res - 1), 0).xy;
+            float a = cover > .5 ? 1. / dist : 0., e = z.y > .5 ? z.y / z.x : 0., k = (b.x * b.y + 1e-3) / (.01 + abs(a - e) / max(max(a, e), 1e-9));
+            vec4 v = texelFetch(tex[now], q, 0); cl += v * k; w += k; float a1 = k * (1. - v.a); far += min(texelFetch(tex[T_FAR], q, 0).r, 9e5) * a1; fw += a1;
+        }
+        cl /= w;
+        if (misty && cl.a < .999) { fog = airAt(at, far / fw); cl.rgb = haze(cl.rgb, fog, 1. - cl.a); }   // chmura leży bliżej niż tło, więc ma własną porcję mgły
+        // Niebo tuż nad wzgórzem, którego żadna próbka z połowy rozdzielczości nie trafiła: pył sąsiadów z ziemi jest za rzadki i zostawiał jasną kreskę.
+        if (U.world == 2 && cover < .5 && U.h < 40e3) { float s = w < 1.2 ? exp(-U.dust.y * 1.5 / max(dir.z, .04)) : clamp(exp(-U.dust.y * .6 / max(dir.z, .04)) / max(cl.a, 1e-3), 0., 1.); cl = mix(vec4(cl.rgb / max(1. - cl.a, .1), 0.), cl, s); }
+        if (U.world == 2 && cover > .5 && U.h < 40e3) { float s = clamp(exp(-dist * U.dust.y * 1.1e-4) / max(cl.a, 1e-3), 0., 1.); cl = mix(vec4(cl.rgb / max(1. - cl.a, .1), 0.), cl, s); }   // to samo dla dalekiego grzbietu, który dostał próbki sprzed niego
+        c = c * cl.a + cl.rgb; if (U.world == 2) seen *= cl.a;
+        float z = dot(U.sun, U.fwd); vec2 uv = vec2(dot(U.sun, U.right) / U.tx, -dot(U.sun, U.up) / U.ty) / max(z, 1e-3) * .5 + .5;   // chmura przed Słońcem gasi blask
+        if (z > 0. && all(greaterThan(uv, vec2(0))) && all(lessThan(uv, vec2(1)))) open = texelFetch(tex[now], ivec2(uv * vec2(n - 1)), 0).a;
+    }
+    if (U.sun.z > 0. && U.h - U.groundH < 170.) open *= sunShadow(U.sun * .5);   // Słońce za domem albo drzewem nie oślepia
+    {   // Słońce za górą też nie: patrzymy, czy w jego miejscu na ekranie jest niebo
+        float z = dot(U.sun, U.fwd); vec2 uv = vec2(dot(U.sun, U.right) / U.tx, -dot(U.sun, U.up) / U.ty) / max(z, 1e-3) * .5 + .5; if (z > 0. && all(greaterThan(uv, vec2(0))) && all(lessThan(uv, vec2(1)))) { float sky = 0.; for (int i = 0; i < 5; i++) sky += 1. - texelFetch(tex[T_DIST], clamp(ivec2(uv * vec2(U.res)) + ivec2((i - 2) * 2, (i * 3) % 5 - 2), ivec2(0), U.res - 1), 0).y; open *= clamp(sky / 5., 0., 1.); } else if (U.sun.z < -sqrt(max(U.cc, 0.)) / (U.R + U.h)) open = 0.; }
+    if (U.world == 3) { float aa, bb; joveRay(U.sun, aa, bb); if (U.h <= 0.) open *= exp(U.h / 4e3); else if (bb < 0.) open *= 1. - smoothstep(-1., 1., (bb * bb - aa * U.gas.x) / (aa * U.gas.z * 6e4)); }   // Słońce za Jowiszem
+    float a = acos(clamp(dot(dir, U.sun), -1., 1.));
+    c += open * U.sunSeen * (.25 * exp(-a * 45.) + .012 * exp(-a * 9.));  // blask w obiektywie
+    if ((p.x & 3) == 0 && (p.y & 3) == 0) {                        // histogram jasności dla adaptacji oka
+        float l = log2(max(dot(c, vec3(.2126, .7152, .0722)), 1e-9));
+        atomicAdd(E.bins[clamp(int((l + 24.) * 2.), 0, 63)], 1u); atomicAdd(E.total, 1u);
+    }
+    // Balans bieli: pod atmosferą białe ma być światło dzienne (żółknące Słońce i niebieskie niebo), nad nią samo Słońce.
+    c *= mix(vec3(.95, 1., 1.06), vec3(.985, 1., 1.035), exp(-max(U.h, 0.) / 15e3));
+    // Trzy barwy to za mało na widmo nieba: wychodziło fioletowe. Na zdjęciach błękit ma więcej zieleni, a szarości zostają szare.
+    c.g += .16 * max(c.b - max(c.r, c.g * .9), 0.) * exp(-max(U.h, 0.) / 40e3);
+    if (U.look == 2) seen = 1. - min(.55 * max(abs(1. - U.focus / (cover > .5 ? max(dist, .1) : 1e9)) - .05, 0.), 1.);   // makieta: alfa niesie nieostrość obiektywu zamiast mgły
+    // Z wysoka ostrość zostaje: mętna warstwa leży wtedy tuż przy ziemi i nie ma jak rozmyć obrazu.
+    imageStore(hdrI, p, vec4(min(c * U.exposure, vec3(80)), clamp(1. - seen, 0., 1.) * (U.look == 2 ? 1. : exp(-max(U.h, 0.) / 9000.))));
+}

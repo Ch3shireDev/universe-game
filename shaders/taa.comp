@@ -1,0 +1,38 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Uśrednianie klatek: siatka pikseli drga o ułamek piksela, a poprzedni obraz, przesunięty zgodnie z ruchem kamery, zbiera
+// kolejne próbki. Dzięki temu listek mniejszy niż piksel daje stałą barwę zamiast zapalać się i gasnąć.
+#include "common.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=30, rgba16f) uniform writeonly image2D pastI[2];
+const vec3 LUMA = vec3(.25, .5, .25);
+vec3 pack(vec3 c) { c /= 1. + dot(c, LUMA); return vec3(dot(c, LUMA), c.r - c.b, c.g - .5 * (c.r + c.b)); }   // przygaszone światła: jeden jasny piksel nie zdominuje średniej
+vec3 unpack(vec3 v) { float t = v.x - .5 * v.z; vec3 c = vec3(t + .5 * v.y, t + v.z, t - .5 * v.y); return max(c, 0.) / max(1. - dot(max(c, 0.), LUMA), 1e-3); }
+vec4 past(vec2 p) {   // krzywa Catmulla-Roma w pięciu próbkach: zwykła średnia rozmywałaby obraz z każdą klatką
+    int id = (U.frame & 1u) == 0u ? T_PAST + 1 : T_PAST; vec2 size = vec2(textureSize(tex[T_PAST], 0)), hi = vec2(U.outRes) - .5, b = floor(p - .5) + .5, f = p - b;
+    vec2 w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2;
+    vec2 m = clamp(b + w2 / w12, vec2(.5), hi) / size, a = clamp(b - 1., vec2(.5), hi) / size, z = clamp(b + 2., vec2(.5), hi) / size;
+    vec4 s = textureLod(tex[id], m, 0.) * w12.x * w12.y + textureLod(tex[id], vec2(a.x, m.y), 0.) * w0.x * w12.y + textureLod(tex[id], vec2(z.x, m.y), 0.) * w3.x * w12.y + textureLod(tex[id], vec2(m.x, a.y), 0.) * w12.x * w0.y + textureLod(tex[id], vec2(m.x, z.y), 0.) * w12.x * w3.y;
+    return max(s / (w12.x * w12.y + (w0.x + w3.x) * w12.y + (w0.y + w3.y) * w12.x), 0.);
+}
+void main() {   // wynik ma rozdzielczość ekranu, choć klatka jest mniejsza: brakujące piksele przychodzą z drgań siatki w kolejnych klatkach (jak w 3d-game)
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(p, U.outRes))) return; vec2 scale = vec2(U.res) / vec2(U.outRes), sp = (vec2(p) + .5) * scale; ivec2 c0 = ivec2(floor(sp));
+    if (U.taa == 0) { imageStore(pastI[U.frame & 1u], p, texelFetch(tex[T_HDR], min(c0, U.res - 1), 0)); return; }
+    vec3 m1 = vec3(0), m2 = vec3(0), sum = vec3(0); float w = 0., a = 0., near = 1e30, best = 0., inv = 0., iw = 0.;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        ivec2 q = clamp(c0 + ivec2(x, y), ivec2(0), U.res - 1); vec4 v = texelFetch(tex[T_HDR], q, 0); vec3 c = pack(v.rgb); m1 += c; m2 += c * c;
+        vec2 o = (vec2(c0 + ivec2(x, y)) + .5 - U.jitter - sp) / scale; float k = exp(-1.9 * dot(o, o)); sum += c * k; a += v.a * k; w += k; best = max(best, k);   // odległość w pikselach ekranu: liczy się próbka, która wypadła najbliżej
+        vec2 z = texelFetch(tex[T_DIST], q, 0).xy; if (z.y > .3) { near = min(near, z.x / z.y); inv += k * z.y / z.x; iw += k; }
+    }
+    float own = iw > 0. ? iw / inv : 1e30; if (near > own * .88) near = own;   // głębia sąsiada tylko na krawędzi przedmiotu: na płasko widzianej ulicy przesuwała historię o ułamek piksela w każdej klatce
+    m1 /= 9.; vec3 dev = sqrt(max(m2 / 9. - m1 * m1, 0.)), c = sum / max(w, 1e-4); a /= max(w, 1e-4); vec4 o = vec4(c, a);
+    if (U.reset == 0) {
+        vec3 q = straight(sp) * min(near, 1e7) - U.prevPos; float z = dot(q, U.prevFwd); vec2 uv = vec2(dot(q, U.prevRight) / U.prevTan.x, -dot(q, U.prevUp) / U.prevTan.y) / max(z, 1e-6) * .5 + .5;
+        if (z > 0. && all(greaterThan(uv, vec2(0))) && all(lessThan(uv, vec2(1)))) {
+            vec4 h = past(uv * vec2(U.outRes)); vec3 v = pack(h.rgb), ext = dev * 1.3 + .003, d = v - m1; float over = max(max(abs(d.x) / ext.x, abs(d.y) / ext.y), abs(d.z) / ext.z);
+            if (over > 1.) v = m1 + d / over;   // stary obraz musi się mieścić w barwach sąsiadów, inaczej ciągnęłyby się za nim smugi
+            o = mix(vec4(v, h.a), o, .12 * mix(.35, 1., best));
+        }
+    }
+    imageStore(pastI[U.frame & 1u], p, vec4(unpack(o.xyz), clamp(o.a, 0., 1.)));
+}

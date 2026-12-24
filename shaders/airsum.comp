@@ -1,0 +1,26 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Sumuje komórki od kamery w głąb. scene.comp liczy czyste powietrze dokładnie dla każdego piksela, a tu powstaje poprawka: obraz * a + rgb.
+#include "common.glsl"
+#include "air.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=26, rgba16f) uniform writeonly image3D sumI;
+float hg(float c, float g) { return (1. - g * g) / (4. * PI * pow(1. + g * g - 2. * g * c, 1.5)); }
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(g, AIR.xy))) return;
+    vec3 d = ray((vec2(g) + .5) / vec2(AIR.xy) * vec2(U.res)), L0 = vec3(0), L1 = vec3(0), T = vec3(1); float F = 1., c = dot(d, U.sun), k = 1. + c * c, gm = .8;
+    float pr = 3. / (16. * PI) * k, pm = 3. / (8. * PI) * (1. - gm * gm) * k / ((2. + gm * gm) * pow(1. + gm * gm - 2. * gm * c, 1.5)), pf = mix(hg(c, .72), hg(c, -.15), .4), t0 = 0.;
+    for (int z = 0; z < AIR.z; z++) {
+        float t1 = airDist(float(z + 1) / float(AIR.z)), ds = t1 - t0, t = (t0 + t1) * .5; t0 = t1;
+        vec4 v = (U.frame & 1u) == 0u ? texelFetch(airT[0], ivec3(g, z), 0) : texelFetch(airT[1], ivec3(g, z), 0);
+        vec3 p = d * t; float r = length(vec2(length(p.xy), U.R + U.h + p.z)), h = max(r - U.R, 0.), mu = dot(p + vec3(0, 0, U.R + U.h), U.sun) / r, fog = v.g * .001;
+        vec3 a = textureLod(tex[T_DENSITY], vec2(lut(sqrt(min(h / U.top, 1.)), 1024.), .5), 0.).rgb, air = U.rayleigh * a.x, ext = air + U.hazeExt * a.y + U.ozone * a.z, sun = sunlight(h, mu); float haze = U.hazeScatter * a.y;
+        vec3 multi = textureLod(tex[T_MULTI], vec2(lut(mu * .5 + .5, 64.), lut(h / U.top, 32.)), 0.).rgb, one = (air * pr + haze * pm) * sun;
+        // Światło z każdej strony: niebo, odbicie od ziemi i to, co rozproszyły chmury, dlatego pod pełną pokrywą mgła jest biała, nie czarna.
+        vec3 round = (skylight(h, mu) * .9 + sun * max(mu, 0.) * (.10 + .30 * (1. - v.b))) / PI; round = mix(round, vec3(dot(round, vec3(.333))), .5 * (1. - v.b));
+        vec3 town = v.a * nightLamps(dot(sun, vec3(.333))) * vec3(1., .70, .44) * .0045;
+        vec3 S0 = one + (air + haze) * multi, S1 = one * v.r + (air + haze) * mix(round, multi, v.b) + fog * (sun * v.r * pf + round + town) + haze * town, st = exp(-ext * ds); float ft = exp(-fog * ds);
+        L0 += T * S0 * (1. - st) / max(ext, vec3(1e-12)); L1 += T * F * S1 * (1. - st * ft) / max(ext + fog, vec3(1e-12)); T *= st; F *= ft;
+        imageStore(sumI, ivec3(g, z), vec4(L1 - L0 * F, F));
+    }
+}

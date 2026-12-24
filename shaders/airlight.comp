@@ -1,0 +1,62 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Co jest w każdej komórce powietrza: ile dochodzi Słońca i ile jest mgły. Jedna próbka na klatkę, resztę daje uśrednianie w czasie.
+#include "common.glsl"
+#include "ground.glsl"
+#include "cover.glsl"
+#include "clouds.glsl"
+#include "air.glsl"
+layout(local_size_x=4, local_size_y=4, local_size_z=4) in;
+layout(set=0, binding=25, rgba16f) uniform writeonly image3D cellI[2];   // r Słońce, g mgła (1/km), b Słońce po samych chmurach, a lampy miasta
+
+// Cień domów i drzew: jedna próbka, bo uśrednia ją czas.
+float solids(vec3 p) {
+    vec2 l = vec2(dot(p, U.lightX), dot(p, U.lightY)), a = (l - U.lightOff) / U.lightSpan, b = (l - U.farOff) / U.farSpan; float z = dot(p, U.sun);
+    if (max(abs(a.x), abs(a.y)) < .97 && U.h - U.groundH < 150.) return z / 1200. + .50025 < texelFetch(tex[T_TREES], ivec2((a * .5 + .5) * 2048.), 0).r ? 0. : 1.;
+    float e = max(abs(b.x), abs(b.y)); if (e > .98 || U.cities == 0 || U.h - U.groundH > 9000.) return 1.;
+    return z / 12000. + .5 + 1.6 / 12000. < texelFetch(tex[T_FARSHADE], ivec2((b * .5 + .5) * 3072.), 0).r ? smoothstep(.85, .98, e) : 1.;
+}
+float landHeight(vec3 p) {
+    Spot s = onCube(planetDir(p)); int x = int(s.x), y = int(s.y);
+    return mix(mix(mapAt(s.face, x, y), mapAt(s.face, x + 1, y), s.fx), mix(mapAt(s.face, x, y + 1), mapAt(s.face, x + 1, y + 1), s.fx), s.fy);
+}
+// Cień gór rzucony w powietrzu, z samej mapy co 2,4 km.
+float mountains(vec3 p, float h, float j) {
+    float mu = dot(normalize(p + vec3(0, 0, U.R + U.h)), U.sun); if (mu > .6 || mu < -.02) return 1.;
+    Spot z = toLevel(onCube(planetDir(p)), 6u); float top = peak(z.face, int(z.x), int(z.y)); if (h + max(mu, 0.) * 1500. > top) return 1.;
+    float vis = 1., t = 900. * (1. + j); for (int i = 0; i < 6; i++, t *= 1.9) {
+        vec3 q = p + U.sun * t; float over = length(vec2(length(q.xy), U.R + U.h + q.z)) - U.R - landHeight(q);
+        vis = min(vis, smoothstep(-120., 120. + t * .02, over)); if (vis <= 0.) break;
+    }
+    return vis;
+}
+// Mgiełka przy ziemi: gęstsza w dolinach, pod chmurami i przy niskim Słońcu, płynąca z wiatrem w nierównych płatach. Wynik w 1/m.
+float mist(vec3 p, float h, vec4 w, float size) {
+    float x = h - w.a * 8000., mu = dot(normalize(p + vec3(0, 0, U.R + U.h)), U.sun), low = exp(-max(x, -200.) / 380.), over = max(h - U.groundH, 0.), here = exp(-dot(p.xy, p.xy) / 1.6e7);   // here: zamieć i mgłę znamy tylko w miejscu kamery
+    float wild = here * (.014 * U.sky2.x * exp(-over / 70.) + 4.5e-4 * min(U.sky1.z, 4.) * exp(-over / 2500.)) + 1.5e-4 * sqrt(U.sky1.y) * here * exp(-over / 1500.); // Silny wiatr zwiewa śnieg z grani i szczytów także daleko od kamery.
+    vec3 up = planetDir(p); float la = degrees(asin(clamp(up.z / length(up), -1., 1.))); vec4 k = climateAt(up); if (abs(la) > 20. || w.a > .25) { float land = landHeight(p), blown = smoothstep(13., 34., freeWind(la, U.late, land) * (.3 + .7 * smoothstep(1000., 5000., land))) * smoothstep(-3., -9., k.x - LAPSE * land); wild += 2.2e-4 * blown * exp(-max(h - land, 0.) / 260. - length(p) / 30e3); }
+    if (low < .004 && wild < 1e-6) return 0.;
+    vec3 q = turn(p) + U.drift;
+    float wide = textureLod(shapeT, q / 8192., log2(max(size / 64., 1.))).r, fine = textureLod(shapeT, q.yzx / 1024., log2(max(size / 8., 1.))).r;
+    float lumps = clamp(1. + (wide - .52) * 2.6 + (fine - .52) * 1.6, .25, 2.2);
+    return wild * mix(1., lumps, .7) + U.mist * k.w * 1.5e-3 * exp(-max(x, 0.) / 130.) * lumps + U.mist * .95e-4 * low * mix(.75, 1.5, w.r) * lumps * (1. + 1.3 * exp(-pow(max(mu, 0.) / .28, 2.)));
+}
+void main() {
+    ivec3 g = ivec3(gl_GlobalInvocationID); if (any(greaterThanEqual(g, AIR))) return;
+    float j = fract(52.9829189 * fract(dot(vec2(g.xy) + 7.3 * float(g.z), vec2(.06711056, .00583715))) + float(U.frame % 64u) * .61803399);
+    vec2 uv = (vec2(g.xy) + .5) / vec2(AIR.xy); vec3 d = ray(uv * vec2(U.res));
+    float t0 = airDist(float(g.z) / float(AIR.z)), t1 = airDist(float(g.z + 1) / float(AIR.z)), t = mix(t0, t1, j), size = max(t1 - t0, t * .02);
+    vec3 p = d * t; float h = length(vec2(length(p.xy), U.R + U.h + p.z)) - U.R; vec4 now = vec4(1, 0, 1, 0);
+    if (h > -300. && h < 20e3) {
+        h = max(h, 0.); vec4 w = weather(p); float clear = cloudShadow(p, h, size), sun = clear;
+        if (U.sun.z > -.05) { if (sun > .02) sun *= solids(p); if (sun > .02) sun *= mountains(p, h, j); }
+        now = vec4(sun, mist(p, h, w, size) * 1000., clear, 0);
+        if (dot(sunlight(h, dot(normalize(p + vec3(0, 0, U.R + U.h)), U.sun)), vec3(.333)) < .11 && h - w.a * 8000. < 1500.) { vec4 a, b; coverAt(onCube(planetDir(p)), a, b); now.a = b.x * exp(-max(h - w.a * 8000., 0.) / 160.); }
+    }
+    vec3 q = d * airDist((float(g.z) + .5) / float(AIR.z)) - U.prevPos; float z = dot(q, U.prevFwd); vec4 o = now;
+    if (U.reset == 0 && z > 0.) {
+        vec3 c = vec3(vec2(dot(q, U.prevRight) / U.prevTan.x, -dot(q, U.prevUp) / U.prevTan.y) / z * .5 + .5, airSlice(length(q)));
+        if (all(greaterThan(c, vec3(0))) && all(lessThan(c, vec3(1)))) o = mix((U.frame & 1u) == 0u ? textureLod(airT[1], c, 0.) : textureLod(airT[0], c, 0.), now, .05);
+    }
+    imageStore(cellI[U.frame & 1u], g, max(o, 0.));
+}

@@ -1,0 +1,107 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Chmury objętościowe w połowie rozdzielczości. Każda klatka próbkuje nieco inaczej, a cloudmix.comp to uśrednia.
+#include "common.glsl"
+#include "ground.glsl"
+#include "clouds.glsl"
+layout(local_size_x=8, local_size_y=8) in;
+layout(set=0, binding=8, rgba16f) uniform writeonly image2D rawI;   // rgb: dodane światło, a: ile tła prześwituje
+layout(set=0, binding=9, r32f) uniform writeonly image2D farI;      // średnia odległość chmury
+float hg(float c, float g) { return (1. - g * g) / (4. * PI * pow(1. + g * g - 2. * g * c, 1.5)); }
+float phase(float c, float k) { return mix(hg(c, .75 * k), hg(c, -.25 * k), .35); }
+
+// Światło w chmurze; tau: grubość optyczna w stronę Słońca. Trzy rzędy odbić przybliżają wielokrotne rozpraszanie.
+vec3 lit(vec3 sun, vec3 sky, float c, float tau, float x) {
+    float s = 0., a = 1., b = 1.; for (int k = 0; k < 4; k++) { s += a * phase(c, b) * exp(-tau * b); a *= .62; b *= .42; }
+    return sun * s * 1.55 + sky * mix(.35, .95, x) / PI * .5 + sun * max(U.sun.z, 0.) * .012 * (1. - x);
+}
+layout(set=0, binding=50) uniform sampler2D bodies[8];
+#include "gas.glsl"
+#include "jovecloud.glsl"
+#include "joveglow.glsl"
+#include "jovecore.glsl"
+float landHeight(vec3 p) { Spot s = onCube(planetDir(p)); int x = int(s.x), y = int(s.y); return mix(mix(mapAt(s.face, x, y), mapAt(s.face, x + 1, y), s.fx), mix(mapAt(s.face, x, y + 1), mapAt(s.face, x + 1, y + 1), s.fx), s.fy); }
+// Osłabianie światła przez pył, 1/m. up: ile pyłu jest jeszcze wyżej, all: ile w całym słupie.
+float dust(vec3 p, float h, float size, out float up, out float all) {
+    float x, t = dustStorms(p, size, x), s = dustSeason(p), hs = max(h - 5000., 0.), n = s * exp(-hs / 11e3) / 11e3; up = s * exp(-hs / 11e3); all = s; if (t <= 0.) return n;
+    float land = landHeight(p), low = max(h - land, 0.), z = max(low - dustLump * smoothstep(0., 6e3, low), 0.), thin = exp(-max(land - 12000., 0.) / 10e3), cap = mix(4500., 50e3, smoothstep(0., 90e3, x)), lid = 1. - smoothstep(cap * .55, cap, z), g = exp(-z / 10e3);   // czoło jest niższe niż środek; szczyty wielkich wulkanów wystają ponad burzę
+    t *= thin; n += t * g / 10e3 * lid * (1. + 3.5 * (1. - smoothstep(0., 50e3, x)) * exp(-z / 5e3)); up += t * g * lid; all += t;
+    if (low < 1500.) { float gust = size < 200. ? textureLod(shapeT, (turn(p) + U.drift) / 512. + vec3(1, .6, 0) * U.wind * U.dust.w / 512., log2(max(size / 4., 1.))).r : .54; n += .0022 * min(t / 5., 1.) * exp(-low / 260.) * clamp(1. + (gust - .54) * 5., .1, 2.4); }   // piasek niesiony tuż nad gruntem
+    return n;
+}
+vec4 dustRay(vec3 d, float wall, float jitter, float pix, out float far) {
+    float D = U.R + U.h, b = D * d.z, q2 = D * D * dot(d.xy, d.xy), rt = U.R + DUST_TOP, disc = rt * rt - q2; vec4 sum = vec4(0, 0, 0, 1); far = 1e6; if (disc <= 0.) return sum;
+    float a0 = max(b, -sqrt(disc)), a1 = min(sqrt(disc), b + wall), t0 = a0 - b, len = a1 - a0; if (len <= 0.) return sum;
+    const int N = 44; float bend = U.h < DUST_TOP ? 1. : 0., prev = 0., weight = 0., c = dot(d, U.sun), ph = mix(hg(c, .72), hg(c, -.2), .3); far = 0.;
+    for (int i = 0; i < N; i++) {
+        float x = float(i + 1) / float(N); x = mix(x, x * x * x * .5 + x * x * .5, bend); float ds = len * (x - prev), t = t0 + len * prev + ds * jitter; prev = x;
+        vec3 p = d * t; float s = b + t, r = sqrt(q2 + s * s), h = max(r - U.R, 0.), size = max(t * pix, ds * .10), up, all, n = dust(p, h, size, up, all); if (n < 1e-9) continue;
+        float mu = dot(p + vec3(0, 0, D), U.sun) / r, side = up / max(mu, .12);
+        if (all > U.dust.x + .15 && mu > -.05 && dustIn < 70e3 && sum.a > .06) {   // przy czole burzy słońce wpada z boku: krótki marsz w jego stronę
+            float tone = dustTone, o = 0., l = 0., st = 2500., u2, a2; for (int k = 0; k < 3; k++) { o += dust(p + U.sun * (l + st * .5), h + mu * (l + st * .5), max(size, 1600.), u2, a2) * st; l += st; st *= 2.6; } side = min(o + u2 / max(mu, .12), side * 1.5); dustTone = tone; }
+        vec3 sun = sunlight(h, mu), deep = exp(-DUST_KEEP * up) * (1. + .26 * max(all - up, 0.)) / (1. + .26 * all);
+        vec3 S = sun * (vec3(.93, .76, .55) * ph * exp(-side) * mix(1., .55, 1. - exp(-all)) + DUST_TINT * dustTone * max(mu + .04, 0.) / PI * mix(deep, exp(-DUST_KEEP * side), .35) * (1. - exp(-all * 1.2))) + skylight(h, mu) * DUST_TINT * deep * .25 / PI + NIGHT * .1;
+        float tr = exp(-n * ds), k = sum.a * (1. - tr); sum.rgb += S * k; far += t * k; weight += k; sum.a *= tr; if (sum.a < .004) { sum.a = 0.; break; }
+    }
+    far = weight > 1e-5 ? far / weight : 1e6; return sum;
+}
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy), half2 = (U.res + 1) / 2; if (any(greaterThanEqual(g, half2))) return;
+    ivec2 p = min(g * 2, U.res - 1); vec3 d = ray(vec2(p) + .5);
+    vec2 c0 = texelFetch(tex[T_DIST], p, 0).xy; float wall = c0.y > .5 ? c0.x / c0.y : 1e30;
+    float D = U.R + U.h, b = D * d.z, q2 = D * D * dot(d.xy, d.xy), rt = U.R + TOP, rb = U.R + BOTTOM;
+    vec4 sum = vec4(0, 0, 0, 1); float far = 0., weight = 0.; vec3 T;
+    float c = dot(d, U.sun), disc = rt * rt - q2, pix = 2. * U.ty / float(U.res.y) * 2.;
+    float jitter = fract(52.9829189 * fract(dot(vec2(g) + 5.588238 * float(U.frame & 63), vec2(.06711056, .00583715))));
+    if (U.world == 3) {
+        if (U.sense > 0.) {   // szyba ciemnieje jak maska spawalnicza, a w jej miejsce wchodzi obraz z czujników
+            float ts = 1e5, tg = 1e5; vec3 thru, c = joveSense(d, jitter, ts) * smoothstep(.35, 1., U.sense); if (U.sense < 1.) c += joveGlow(d, jitter, thru, tg) * pow(max(1. - U.sense * 1.8, 0.), 2.);
+            imageStore(rawI, g, vec4(c, 0)); imageStore(farI, g, vec4(mix(tg, ts, step(.4, U.sense)))); return; }
+        if (U.h < -120e3) {   // pod chmurami: najpierw resztki nieba nad nami, a im głębiej, tym więcej światła daje sam gaz
+            vec3 thru; float tg, tc = 1e6; vec3 glow = joveGlow(d, jitter, thru, tg); if (U.h > -235e3) { sum = joveClouds(d, jitter, pix, tc); if (sum.a < .9999) { vec3 L = joveAir(d, tc, 10, T); sum.rgb = sum.rgb * T + L * (1. - sum.a); } }
+            float deep = smoothstep(-150e3, -230e3, U.h); sum = mix(sum, vec4(0), deep); sum.rgb += glow; imageStore(rawI, g, sum); imageStore(farI, g, vec4(mix(tc, tg, deep))); return; }
+        float t; sum = joveClouds(d, jitter, pix, t); if (sum.a < .9999) { vec3 L = joveAir(d, t, 10, T); sum.rgb = sum.rgb * T + L * (1. - sum.a); } sum = mix(vec4(0, 0, 0, 1), sum, joveNear());
+        imageStore(rawI, g, sum); imageStore(farI, g, vec4(t)); return;
+    }
+    if (U.world == 2) {
+        float t; sum = dustRay(d, wall, jitter, pix, t); if (sum.a < .9999) { vec3 L = atmosphere(d, t, 12, T); sum.rgb = sum.rgb * T + L * (1. - sum.a) * dustDown(U.dust.y); }
+        imageStore(rawI, g, sum); imageStore(farI, g, vec4(t)); return;
+    }
+    if (disc > 0. && U.clouds != 0) {
+        float a0 = max(b, -sqrt(disc)), a1 = min(sqrt(disc), b + wall), inner = rb * rb - q2;
+        if (inner > 0.) { float s = sqrt(inner); if (a0 < -s) a1 = min(a1, -s); else if (a0 < s) a0 = s; }   // przestrzeń pod chmurami
+        float t0 = a0 - b, len = min(a1 - a0, 320e3);
+        if (len > 0.) {
+            const int N = 96; float bend = U.h < TOP + 3000. ? clamp(len / 40e3, 0., 1.) : 0., prev = 0.;
+            for (int i = 0; i < N; i++) {
+                float x = float(i + 1) / float(N); x = mix(x, x * x, bend); float ds = len * (x - prev), t = t0 + len * prev + ds * jitter; prev = x;
+                vec3 q = d * t; float s = b + t, h = sqrt(q2 + s * s) - U.R;
+                vec4 w = weather(q); float size = max(t * pix, ds * .35), n = cloud(q, h, w, size, t * pix, size < 600.);
+                n *= 1. - smoothstep(250e3, 320e3, t - t0);
+                if (n <= .003) continue;
+                vec3 up = normalize(q + vec3(0, 0, D)); float mu = dot(up, U.sun), tau = 0., step1 = 90.;
+                float lh = 0.; for (int k = 0; k < 5; k++) { lh += step1 * .5; float hh = h + mu * lh; tau += cloud(q + U.sun * lh, hh, w, max(size, step1 * .5), t * pix, false) * step1; lh += step1 * .5; step1 *= 1.9; }
+                vec2 sl = slab(w); float x1 = clamp((h - sl.x) / (sl.y - sl.x), 0., 1.), ex = n * EXT, tr = exp(-ex * ds);
+                vec3 col = lit(sunlight(h, mu), skylight(h, mu) + vec3(.0006, .0008, .0012) * .3, c, tau * EXT, x1);
+                float k = sum.a * (1. - tr); sum.rgb += col * k; far += t * k; weight += k; sum.a *= tr;
+                if (sum.a < .01) { sum.a = 0.; break; }
+            }
+        }
+        // Cirrusy: cienka warstwa lodu, jedna próbka na przecięcie.
+        float rc = U.R + CIRRUS, cc = rc * rc - q2;
+        if (cc > 0.) {
+            float s = b < -sqrt(cc) ? -sqrt(cc) : sqrt(cc), t = s - b;
+            if (t > 0. && t < wall && !(s > 0. && U.R * U.R > q2 && b < 0.)) {
+                vec3 q = d * t, up = normalize(q + vec3(0, 0, D)), z = turn(q); vec4 w = weather(q); float mu = dot(up, U.sun), lod = log2(max(t * pix / 300., 1.));
+                float n = textureLod(shapeT, (z + U.drift) * vec3(1, 1, .375) / 32768., lod).r * .6 + textureLod(shapeT, ((z + U.drift2) * vec3(1, 1, .25)).zxy / 8192., lod + 2.).r * .4;
+                float al = 1. - exp(-w.b * smoothstep(.35, .8, n * (.55 + .6 * w.b)) * .55 / max(abs(s) / rc * 6., .35));
+                vec3 col = (sunlight(CIRRUS, mu) * (phase(c, 1.) + .10) + skylight(CIRRUS, mu) / PI * .5) ;
+                bool front = U.h > CIRRUS; float k = al * (front ? 1. : sum.a);
+                sum.rgb = front ? sum.rgb * (1. - al) + col * al : sum.rgb + col * k; sum.a *= 1. - al; far = front ? far * (1. - al) + t * k : far + t * k; weight = front ? weight * (1. - al) + k : weight + k;
+            }
+        }
+    }
+    float t = weight > 1e-4 ? far / weight : 1e6;
+    if (weight > 1e-4) { vec3 L = atmosphere(d, t, 16, T); sum.rgb = sum.rgb * T + L * (1. - sum.a); }
+    imageStore(rawI, g, sum); imageStore(farI, g, vec4(t));
+}
