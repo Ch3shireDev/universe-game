@@ -68,7 +68,7 @@ Część 3 dotyczy tylko tego repozytorium: w nowym projekcie zastąp ją własn
 
 Ziemia w skali 1:1, po której się lata: od ulicy po orbitę bez cięcia. Wizja, ramy, etapy i estymacje: `README.md`.
 
-**Stan (23 grudnia 2026):** Jowisz, etapy J1–J5 z `JOWISZ.md` (tarcza, wiry, chmury, burze, żar, metaliczny wodór i środek planety; Io i Europa z lądowaniem); następny jest J6: Ganimedes i Kallisto; Księżyc i Mars z map NASA na prawdziwych orbitach, z przelotem, lądowiskami Apollo i łazikami; Starówka odtworzona według zdjęć, z ludźmi z gotowych modeli, kałużami, błotem i sadzą; trawniki ze źdźbeł za murkiem; ray tracing światła otoczenia, skany powierzchni, auta z modeli i AgX, przeniesione z `3d-game`; miasta mają dokładny grunt i płaską wodę, różne okna, krzywe mury, ruch uliczny, przechodniów, śmieci i dźwięki; las ma runo i nierówne dno. etap 0 działa: teren z prawdziwych wysokości, proceduralny piasek, woda, atmosfera, gwiazdy,
+**Stan (24 grudnia 2026):** Jowisz, wszystkie etapy J1–J6 z `JOWISZ.md` (tarcza, wiry, chmury, burze, żar, metaliczny wodór i środek planety; Io, Europa, Ganimedes i Kallisto z lądowaniem); Księżyc i Mars z map NASA na prawdziwych orbitach, z przelotem, lądowiskami Apollo i łazikami; Starówka odtworzona według zdjęć, z ludźmi z gotowych modeli, kałużami, błotem i sadzą; trawniki ze źdźbeł za murkiem; ray tracing światła otoczenia, skany powierzchni, auta z modeli i AgX, przeniesione z `3d-game`; miasta mają dokładny grunt i płaską wodę, różne okna, krzywe mury, ruch uliczny, przechodniów, śmieci i dźwięki; las ma runo i nierówne dno. etap 0 działa: teren z prawdziwych wysokości, proceduralny piasek, woda, atmosfera, gwiazdy,
 czas, adaptacja oka, atrapy, cienie gór, żleby i warstwy skał. Do tego chmury z etapu 2, automat rozdzielczości i pokrycie
 terenu z mapy (etap 3). Drzewa rosną na całym świecie. Budynki: Warszawa i Nowy Jork z OpenStreetMap, reszta świata wymyślona; nocne światła, okna z głębią, dachówki, kominy, latarnie, samochody i zasłonięcie otoczenia. Mgła wolumetryczna, snopy światła i rozmycie dali (klawisz `M`). Uśrednianie klatek i obiektywy (klawisz `K`: zwykła, nasobna – domyślna, makieta). Lot na siłach (ciąg, opór, ciążenie), autopilot, efekty prędkości i dźwięk (`ride.hpp`, `sound.hpp`). Następny jest etap 1 z README, po ocenie użytkownika. Po każdym kroku aktualizuj ten
 akapit i README.
@@ -81,6 +81,7 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 ./build/wszechswiat --demo 20                               # przelot w prawdziwym oknie z wynikiem FPS
 ```
 
+- Skille projektu: `/sprzatanie`, `/artysta`, `/anti-slop` (`.claude/skills`). Wspólny zestaw ujęć: `tools/ujecia.sh KATALOG [grupa]`, porównanie wersji: `python3 -P tools/porownaj.py PRZED PO`.
 - `Uniforms` w `src/render.hpp` musi mieć ten sam układ co `UB` w `shaders/common.glsl` (scalar); tak samo `Patch` w `src/terrain.hpp` i `shaders/ground.glsl`.
 - Shader liczy w osiach kamery (wschód, północ, góra). Położenie kamery przeliczaj w `double` w `src/view.hpp`,
   nigdy nie wysyłaj na GPU współrzędnych od środka planety.
@@ -95,7 +96,13 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 - W pętli gry `r.wait()` stoi tuż przed zapisami dla karty (`crowd`, `upload`, `adapt`). Nowe obliczenia procesora dawaj przed nim, bo inaczej dodają się do czasu klatki (kosztowało to Rynek 8 kl/s).
 - Gazowy olbrzym: `Planet::gas()`, bez `terrain`. Poziom zero to 1 bar i zależy od szerokości, więc pisz `level(p)`, nie `radius`; wysokość bywa ujemna. „Da się tam lecieć” to `open()`. Ciśnienie i temperaturę daje `joveAt` (`jupiter.hpp`).
 - Jowisza rysuje `gas.glsl` w `scene.comp`, bez siatki i bez tablic powietrza (`U.air == 0`). Odległości licz z `U.gas.x` od kamery, bo `float` ma tam ziarno 8 m. Z daleka elipsoida, z bliska kula (`U.gas.y`), żeby chmury nie były pochylone.
-- Io (4) i Europa (5): grunt `sulfurGround` i `iceGround` w `height.glsl`, barwa w `galilean.frag`, pióropusze w `plume.glsl`. Położenie wynika z obrotu (`jovianAxes`), bo Jowisz leży na osi x księżyca. Mapa gruntu w buforze: `SLOT` w `ground.glsl`, bo Jowisz jej nie ma. Dane robi `fetch_galilean.py`; wysokości są odtworzone, nie zmierzone.
+- Io (4) i Europa (5): grunt `sulfurGround` i `iceGround` w `height.glsl`, barwa w `galilean.frag`, pióropusze w `plume.glsl`. Położenie liczy `jovianStars` (długości według Meeusa), osobno od obrotu (`jovianAxes`): Jowisz leży do 2,4 stopnia od osi x. Mapa gruntu w buforze: `SLOT` w `ground.glsl`, bo Jowisz jej nie ma. Dane robi `fetch_galilean.py`; wysokości są odtworzone, nie zmierzone.
+- Ganimedes (6) i Kallisto (7): grunt to `bareGround` z `furrows` (bruzdy) i `spires` (iglice), barwa w `galilean.frag`; `Ground::mount` niesie tam głębokość bruzdy albo udział iglicy. Ocieniony stok dostaje światło odbite od gruntu, bez niego wgłębienia wyglądały jak czarne plamy na dalmatyńczyku. Mapy USGS mają pośrodku 180. południk (`level` w `fetch_galilean.py` je przesuwa).
+- Szum do map całego globu licz na kuli (`cloud` w `fetch_galilean.py`), nie na prostokątnej mapie: na biegunach robiła się z niego gwiazda. Zdjęcia przy biegunach rozmywa `poles`; `--selftest` sprawdza bieguny czterech księżyców.
+- Szyldy: słowa i litery są w `tools/szyldy.py`, który pisze `shaders/signs.glsl`; język wybiera `signTongue` w `facade.glsl` z położenia kamery. Żadnych liter z losowych kresek.
+- Zanim zgłosisz „wiszący dach” albo mur donikąd, sprawdź w `miasto-*.bin`, czy kamera nie stoi w środku budynku: kolizji nie ma, a od środka widać ściany i dach od spodu.
+- `LastView` musi pytać o wysokość nad `HERE`: z `EARTH` obraz uśredniony kasował się co klatkę na wszystkich mniejszych światach. Nowy świat sprawdź przez `--replay PLIK --tail 1.2 --still --shots KATALOG`; ma być poniżej 1% „wyraźnie”, a ząbkowane krawędzie znaczą, że TAA nie działa.
+- Poranek pod Jowiszem nisko na wschodzie to zawsze zaćmienie; takie miejsce potrzebuje popołudnia (`dusk` w `main.cpp`).
 - Skala na Io i Europie: `thinair.glsl` (zorza, opary nad kalderami, celowo gęstsze niż w naturze), wyspy Loki `isles` w `height.glsl` (położenie wpisane w kratki ściany 3), odblask Słońca i płyty skorupy w `galilean.frag`, urwiska w `iceGround`. Jezioro z 6 km wyglądało jak kałuża; pomogły wyspy, droga światła, mgiełka i punkt widokowy 400 m nad taflą. Europę oceniaj przy niskim Słońcu.
 - Burza górska: `mountainStorm` w `climate.hpp` (zimowy prąd strumieniowy i szczyt powyżej 4,2 km w promieniu 40 km); wychłodzenie idzie do `U.chill`, z niego grunt bierze śnieg, a `cloudShadow` gasi słońce. Zwykła zamieć (`blow`) to tylko śnieg porwany z gruntu, do 250 m.
 - Droga Mleczna z Ziemi ma być ledwie widoczna: `stars` w `scene.comp` odróżnia gwiazdy (punkty) od poświaty i przygasza poświatę poniżej 90 km.
@@ -116,7 +123,7 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 - Zanim uznasz spadek najgorszego 1% klatek za swój błąd, uruchom poprzednią wersję w tych samych warunkach: programy w tle dają to samo.
 - Ruch chmur Jowisza liczy zegar `days + ahead`; `Sky::jump` przesuwa datę o całe obroty planety. Wnętrze Plamy obraca się ciągle (`U.spotTurn`), reszta dwiema fazami. Drobne wiry (`swirl`) licz w tych samych przesuniętych współrzędnych co mapę, inaczej stoją w miejscu.
 - Punkt z listy ma leżeć nad tym, co obiecuje nazwa: blisko planety statek rozpędza się powoli, więc 17 tys. km obok to dla gracza „nie da się dotrzeć”.
-- Świat ma numer w `WORLDS`, a rozmiary tablic w shaderach (`other[5]`, `otherAx[15]`, `bodies[6]`) zależą od `WORLD_COUNT`. Tarcze na niebie są posortowane od najdalszej.
+- Świat ma numer w `WORLDS`, a rozmiary tablic w shaderach (`other[7]`, `otherAx[21]`, `bodies[8]`) zależą od `WORLD_COUNT`. Tarcze na niebie są posortowane od najdalszej.
 - Kula odniesienia Księżyca leży 9,5 km pod umownym zerem (`Planet::datum`), bo reszta kodu obcina ujemne wysokości. Do napisów i `--pose` odejmuj `datum`.
 - Mapy obu światów i lądowiska leżą w jednym buforze (`MAP_LONG` w `ground.glsl`). W C++ mapę wybiera `Terrain::use()`, osobno w każdym wątku.
 - Nowy świat: wpis w `WORLDS`, orbita i osie w `Sky::place`/`axes`, mapa jako kolejna w buforze, gałąź w `bareGround` i shader gruntu. Tablice powietrza podmienia `Renderer::upload` przy zmianie świata.
@@ -241,6 +248,20 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 - Mysz: tylko surowe zdarzenia XInput2 (`src/mouse.hpp`). Odczyt pozycji kursora z przestawianiem go na środek dawał
   obrót co drugą klatkę mimo 60 kl/s. Płynność oceniaj po ruchu kamery na klatkę, nie po samych FPS.
 - Napisy i `Uniforms` wolno zmieniać dopiero po `Renderer::wait()`: GPU czyta je bezpośrednio.
+
+### Kiedy używać skilli
+- Po zmianie tego, co widać: `/anti-slop tylko lista` dla zmienionych miejsc, przed oddaniem do oceny. Znaleziska wagi 3 popraw od razu.
+- Na koniec etapu: `/artysta tylko ocena`, trzy najsłabsze rzeczy w podsumowaniu.
+- Po akceptacji etapu przez użytkownika: zaproponuj `/sprzatanie`, ale nie zaczynaj bez zgody.
+- Przy pytaniach, opisach i drobnych poprawkach: żadnego.
+- `--selftest` po zmianie kodu uruchamia sam hook (`tools/hook_testy.sh`, wpisany w `.claude/settings.json`).
+
+### Git i GitHub (powiedziane wprost przez użytkownika, zastępuje „nie commituj bez prośby” z części 1)
+- Wolno samodzielnie robić commity i push, ale **w imieniu użytkownika, nie jako Claude**: autor z konfiguracji repozytorium, bez `Co-Authored-By`, „Generated with” i podobnych dopisków.
+- Bądź przejrzysty: projekt jest w całości „vibe codowany”. README i strona mówią to wprost.
+- Repozytorium jest publiczne: `Ch3shireDev/universe-game`. Adres autora to noreply GitHuba (`git config --local`), prawdziwego e-maila nie publikuj. Przed push sprawdź, czy nie ma w nim danych prywatnych.
+- `assets/`, `logs/` i `ustawienia.cfg` są poza gitem (GitHub nie przyjmuje plików ponad 100 MB). `miasto-warszawa.bin` nie da się odtworzyć co do numeru budynku, a od nich zależy Starówka: nie kasuj go.
+- Strona GitHub Pages to `docs/`. Opisuj na niej tylko to, co działa.
 
 ### Powiedziane wprost przez użytkownika
 - Skala 1:1, nie pomniejszona i nie udawana.

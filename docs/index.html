@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wszechświat: Ziemia 1:1, Mars, Jowisz i księżyce</title>
+<meta name="description" content="Vibe codowany symulator lotu w skali 1:1: od warszawskiego Rynku przez Księżyc i Marsa do środka Jowisza. C++20 i Vulkan.">
+<meta property="og:title" content="Wszechświat"><meta property="og:image" content="https://ch3shiredev.github.io/universe-game/img/kallisto.jpg">
+<style>
+:root { --tlo: #0b0c0f; --tekst: #e9e6df; --cichy: #a29d93; --linia: #2a2b30; --lawa: #ff8a4c; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--tlo); color: var(--tekst); font: 17px/1.6 system-ui, sans-serif; }
+a { color: var(--lawa); } a:focus-visible { outline: 2px solid var(--lawa); outline-offset: 3px; }
+main { max-width: 1080px; margin: 0 auto; padding: 0 20px 80px; }
+header img { display: block; width: 100%; height: min(68vh, 620px); object-fit: cover; }
+h1 { font-size: clamp(2.4rem, 7vw, 4.4rem); line-height: 1.05; letter-spacing: -.03em; margin: 36px 0 12px; }
+h2 { font-size: 1.5rem; margin: 64px 0 12px; }
+p, li { max-width: 68ch; } .wstep { font-size: 1.25rem; }
+.jawnie { border: 1px solid var(--lawa); border-radius: 6px; padding: 18px 22px; margin: 32px 0; } .jawnie p { margin: 0 0 10px; } .jawnie p:last-child { margin: 0; }
+figure { margin: 28px 0 0; } figure img { display: block; width: 100%; height: auto; border-radius: 4px; } figcaption { color: var(--cichy); font-size: .95rem; margin-top: 8px; max-width: 68ch; }
+.dwa { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 24px; }
+pre { background: #15161b; border: 1px solid var(--linia); border-radius: 6px; padding: 14px 18px; overflow-x: auto; font-size: .92rem; }
+footer { border-top: 1px solid var(--linia); margin-top: 64px; padding-top: 20px; color: var(--cichy); font-size: .92rem; }
+</style>
+</head>
+<body>
+<header><img src="img/kallisto.jpg" width="1920" height="810" alt="Lodowe iglice na ciemnej, pokrytej kraterami równinie Kallisto"></header>
+<main>
+<h1>Wszechświat</h1>
+<p class="wstep">Symulator lotu w skali 1:1. Startujesz z Rynku Starego Miasta w Warszawie, a kończysz w metalicznym wodorze w środku Jowisza. Bez ekranów ładowania po drodze.</p>
+<p><a href="https://github.com/Ch3shireDev/universe-game">Kod na GitHubie</a></p>
+
+<section class="jawnie">
+<p><strong>To projekt w całości vibe codowany.</strong></p>
+<p>Kod, shadery, testy, opisy i tę stronę napisał Claude w rozmowie z człowiekiem. Człowiek mówi, czego chce, gra i wytyka błędy. Nikt nie sprawdzał kodu linijka po linijce.</p>
+<p>To eksperyment i zabawa. Nie traktuj go jak wzoru inżynierii ani źródła naukowego.</p>
+</section>
+
+<h2>Gdzie można polecieć</h2>
+<figure><img src="img/rynek.jpg" width="1920" height="810" loading="lazy" alt="Rynek Starego Miasta w Warszawie z pomnikiem Syrenki i przechodniami"><figcaption>Warszawa. Środek miasta stoi według OpenStreetMap, a Rynek został odtworzony według zdjęć. © autorzy OpenStreetMap</figcaption></figure>
+<div class="dwa">
+<figure><img src="img/apollo.jpg" width="1920" height="810" loading="lazy" alt="Lądownik Apollo 15 na Księżycu"><figcaption>Księżyc z map NASA. Tu lądowisko Apollo 15.</figcaption></figure>
+<figure><img src="img/io.jpg" width="1920" height="810" loading="lazy" alt="Popękane jezioro lawy na Io"><figcaption>Jezioro lawy Loki Patera na Io.</figcaption></figure>
+<figure><img src="img/tarcza.jpg" width="1920" height="810" loading="lazy" alt="Jowisz z Wielką Czerwoną Plamą"><figcaption>Jowisz. Da się wlecieć w chmury i spadać aż do środka.</figcaption></figure>
+<figure><img src="img/jowisz.jpg" width="1920" height="810" loading="lazy" alt="Morze chmur Jowisza"><figcaption>Trzydzieści kilometrów nad chmurami Jowisza.</figcaption></figure>
+</div>
+
+<h2>Co jest prawdziwe, a co nie</h2>
+<ul>
+<li>Skala, położenie planet, kształt lądów i środki Warszawy i Nowego Jorku pochodzą z danych.</li>
+<li>Pozostałe miasta są wymyślone tam, gdzie naprawdę jest zabudowa.</li>
+<li>Góry na Ziemi są za niskie, bo mapa wysokości jest zgrubna. Everest ma w grze 7747 m zamiast 8849.</li>
+<li>Wysokości na księżycach Jowisza są odtworzone ze zdjęć, a nie zmierzone.</li>
+<li>Wnętrze Jowisza to wizualizacja oparta na modelach. Nikt go nie widział.</li>
+<li>Nie ma kolizji z budynkami ani mostów, a Statua Wolności jeszcze nie dopłynęła.</li>
+</ul>
+
+<h2>Uruchomienie</h2>
+<p>Własny silnik w C++20 i Vulkanie 1.3. Powstaje i jest sprawdzany na jednym komputerze: Ubuntu 24.04, X11, GeForce RTX 5060 Ti.</p>
+<pre>git clone https://github.com/Ch3shireDev/universe-game
+cd universe-game
+make run</pre>
+<p>Zasobów (ponad 3 GB) nie ma w repozytorium. Pobierają je i przeliczają skrypty opisane w <a href="https://github.com/Ch3shireDev/universe-game#readme">README</a>; zrób to przed pierwszym uruchomieniem.</p>
+
+<footer>Dane: NASA, USGS, NOAA, ESA WorldCover, OpenStreetMap (ODbL) i inni. Pełna lista źródeł i licencji jest w README.</footer>
+</main>
+</body>
+</html>
