@@ -63,6 +63,9 @@ struct Sky {
     dvec3 marsStars() const { return orbit({1.52371034, .00001847, .09339410, .00007882, 1.84969142, -.00813131, -4.55343205, 19140.30268499, -23.94362959, .44441088, 49.55953891, -.29257343}); }
     dvec3 jupiterStars() const { return orbit({5.20288700, -.00011607, .04838624, -.00013253, 1.30439695, -.00183714, 34.39644051, 3034.74612775, 14.72847983, .21252668, 100.47390909, .20469106}); }
     dvec3 saturnStars() const { return orbit({9.53667594, -.00125060, .05386179, -.00050991, 2.48599187, .00193609, 49.95424423, 1222.49362201, 92.59887831, -.41897216, 113.66242448, -.28867794}); }
+    dvec3 plutoStars() const { return orbit({39.48211675, -.00031596, .24882730, .00005170, 17.14001206, .00004818, 238.92903833, 145.20780515, 224.06891629, -.04062942, 110.30393684, -.01183482}); }
+    // Pluton i Charon krążą wokół wspólnego środka masy, który leży nad powierzchnią Plutona, i pokazują sobie zawsze te same strony: orbita to okrąg o promieniu 19 596 km.
+    dvec3 charonStars() const { dvec3 ax[3]; axes(PLUTO, ax); const double a = radians(1.51); return plutoStars() + (ax[0] * std::cos(a) + ax[1] * std::sin(a)) * 19'596e3; } // 1,51 stopnia: o tyle umowny południk zerowy mija się z efemerydami JPL z lat 2026-2027
     static void poleAxes(double ra, double de, double w, dvec3 (&ax)[3]) { const dvec3 z{std::cos(de) * std::cos(ra), std::cos(de) * std::sin(ra), std::sin(de)}, node{-std::sin(ra), std::cos(ra), 0}, side = cross(z, node); ax[0] = node * std::cos(w) + side * std::sin(w); ax[1] = cross(z, ax[0]); ax[2] = z; }
     void axes(const Planet& e, dvec3 (&ax)[3]) const {
         if (e.id == 0) { ax[0] = toStars(dvec3{1, 0, 0}); ax[1] = toStars(dvec3{0, 1, 0}); ax[2] = {0, 0, 1}; } else if (e.id == 1) moonAxes(ax);
@@ -70,6 +73,7 @@ struct Sky {
         else if (e.star()) { poleAxes(radians(286.13), radians(63.87), radians(std::fmod(84.176 + 14.1844 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); } // IAU: obrót na szerokości plam, ok. 25 dni
         else if (e.id == 9) { const double T = days / 36525; poleAxes(radians(40.589 - .036 * T), radians(83.537 - .004 * T), radians(std::fmod(38.90 + 810.7939024 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); } // IAU: 10 h 39 min
         else if (e.id == 10) { const double T = days / 36525; poleAxes(radians(318.16 - 3.949 * T), radians(75.03 - 1.143 * T), radians(std::fmod(355.2 + 4.5379572 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); }
+        else if (e.id >= 11) { poleAxes(radians(132.993), radians(-6.163), radians(std::fmod((e.id == 11 ? 302.695 : 122.695) + 56.3625225 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); } // IAU: 6,4 doby
         else if (e.id >= 4) jovianAxes(e.id, ax);
         else { const double T = days / 36525; poleAxes(radians(317.68143 - .1061 * T), radians(52.88650 - .0609 * T), radians(std::fmod(176.630 + 350.89198226 * days, 360)), ax); for (auto& a : ax) a = ofDate(a); } // IAU 2000
     }
@@ -85,7 +89,7 @@ struct Sky {
         return jupiterStars() - (ax[0] * std::cos(a) + ax[1] * std::sin(a)) * ORBITS[id - 4]; }
     // Japet jest zwrócony do Saturna jedną stroną, ale orbita jest lekko eliptyczna, więc Saturn kołysze się na niebie o 3,3 stopnia. Liczby dopasowane do efemeryd JPL Horizons z lat 2026-2027: błąd do 0,1 stopnia i 2 tys. km.
     dvec3 iapetusStars() const { dvec3 ax[3]; axes(IAPETUS, ax); const double M = radians(std::fmod(25.97 + 4.5379572 * days, 360)), a = radians(-2.69334 - 3.30301 * std::sin(M)); return saturnStars() - (ax[0] * std::cos(a) + ax[1] * std::sin(a)) * (3'562'334e3 * (1 + .0287983 * std::cos(M))); }
-    dvec3 place(const Planet& e) const { if (e.id == 9) return saturnStars(); if (e.id == 10) return iapetusStars(); return e.id == 0 ? dvec3{} : e.id == 1 ? moonStars() : e.id == 2 ? marsStars() : e.id == 3 ? jupiterStars() : e.star() ? sunStars() : jovianStars(e.id); } // środek ciała w osiach nieba, od środka Ziemi
+    dvec3 place(const Planet& e) const { if (e.id == 9) return saturnStars(); if (e.id == 10) return iapetusStars(); if (e.id == 11) return plutoStars(); if (e.id == 12) return charonStars(); return e.id == 0 ? dvec3{} : e.id == 1 ? moonStars() : e.id == 2 ? marsStars() : e.id == 3 ? jupiterStars() : e.star() ? sunStars() : jovianStars(e.id); } // środek ciała w osiach nieba, od środka Ziemi
     // To samo dla dowolnego świata: wektor z jego osi do osi nieba i z powrotem, kierunek Słońca, położenie jednego świata względem drugiego.
     dvec3 toStars(dvec3 v, const Planet& e) const { dvec3 a[3]; axes(e, a); return a[0] * v.x + a[1] * v.y + a[2] * v.z; }
     dvec3 fromStars(dvec3 v, const Planet& e) const { dvec3 a[3]; axes(e, a); return {dot(v, a[0]), dot(v, a[1]), dot(v, a[2])}; }

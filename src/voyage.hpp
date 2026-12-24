@@ -48,7 +48,7 @@ struct Voyage {
     dvec3 star(double s, const Sky& sky) const {
         const dvec3 ca = sky.place(*a), cb = sky.place(*b), way = normalize(cb - ca); const double h0 = at(rise, s), h1 = at(fall, total - s); double u = std::clamp((s - half + 45) / 90, 0., 1.); u = u * u * u * (u * (u * 6 - 15) + 10);
         const dvec3 A = ca + lean(sky.toStars(da, *a), way, h0) * (ha + h0), B = cb + lean(sky.toStars(db, *b), way * -1, h1) * (hb + h1); dvec3 p = A * (1 - u) + B * u;
-        for (const Planet* m : {a, b}) if (const Planet& J = hostOf(*m); m->moonlet() && a != &J && b != &J) { const dvec3 q = p - sky.place(J); const double d = length(q), R = J.radius; double w = std::clamp((3.2e8 - d) / 1.8e8, 0., 1.); w = w * w * (3 - 2 * w); p = p + (d > 1 ? q * (1 / d) : dvec3{0, 0, 1}) * (w * (std::hypot(d, (J.id == 9 ? 2.5 : 1.7) * R) - d)); if (hostOf(*a).id == hostOf(*b).id && a->moonlet() && b->moonlet()) break; } // Jowisz albo Saturn z pierścieniami bywa na drodze: tor go omija
+        for (const Planet* m : {a, b}) if (const Planet& J = hostOf(*m); m->moonlet() && J.gas() && a != &J && b != &J) { const dvec3 q = p - sky.place(J); const double d = length(q), R = J.radius; double w = std::clamp((3.2e8 - d) / 1.8e8, 0., 1.); w = w * w * (3 - 2 * w); p = p + (d > 1 ? q * (1 / d) : dvec3{0, 0, 1}) * (w * (std::hypot(d, (J.id == 9 ? 2.5 : 1.7) * R) - d)); if (a->moonlet() && b->moonlet() && hostOf(*a).id == hostOf(*b).id) break; } // Jowisz albo Saturn z pierścieniami bywa na drodze: tor go omija
         return p;
     }
     // Zwraca, czy w tej klatce zmienił się świat.

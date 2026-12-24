@@ -4,14 +4,14 @@ layout(set=0, binding=4, scalar) readonly buffer Patches { Patch patches[]; };
 layout(set=0, binding=5, scalar) readonly buffer Map { int map[]; };  // po dwie wartości int16
 float value(int k) { return float(bitfieldExtract(map[k >> 1], (k & 1) * 16, 16)); }
 #define WORLD U.world
-#define SLOT (U.world == 10 ? 7 : U.world > 3 ? U.world - 1 : U.world)   // Jowisz nie ma mapy gruntu
+#define SLOT (U.world > 9 ? U.world - 3 : U.world > 3 ? U.world - 1 : U.world)   // Jowisz nie ma mapy gruntu
 const int MAP_LONG = 6 * 4099 * 4099 + 6 * 64 * 64;   // tyle liczb ma mapa jednego świata razem z najwyższymi punktami; po Ziemi, Księżycu, Marsie i księżycach Jowisza leżą dokładne kwadraty
 int plotCount() { return U.plots; }
 uint plotLevel(int i) { return uint(U.plotInfo[i].x); }
 uint plotFace(int i) { return uint(U.plot[i].x); }
 int plotX(int i) { return U.plot[i].y; }
 int plotY(int i) { return U.plot[i].z; }
-float plotCell(int i, int x, int y) { return value(8 * MAP_LONG + ((U.plotFrom + i) * 2048 + y) * 2048 + x) * U.plotInfo[i].y + float(U.plot[i].w); }
+float plotCell(int i, int x, int y) { return value(10 * MAP_LONG + ((U.plotFrom + i) * 2048 + y) * 2048 + x) * U.plotInfo[i].y + float(U.plot[i].w); }
 float mapAt(uint face, int i, int j) { return value(SLOT * MAP_LONG + int(face) * 4099 * 4099 + clamp(j + 1, 0, 4098) * 4099 + clamp(i + 1, 0, 4098)); }
 float peak(uint face, int i, int j) { return value(SLOT * MAP_LONG + 6 * 4099 * 4099 + (int(face) * 64 + clamp(j, 0, 63)) * 64 + clamp(i, 0, 63)); }
 layout(set=0, binding=15, scalar) readonly buffer Cover { uint cover[]; };   // osiem udziałów po 4 bity na węzeł mapy

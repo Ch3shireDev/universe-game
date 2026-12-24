@@ -15,7 +15,7 @@ vec3 lit(vec3 sun, vec3 sky, float c, float tau, float x) {
     float s = 0., a = 1., b = 1.; for (int k = 0; k < 4; k++) { s += a * phase(c, b) * exp(-tau * b); a *= .62; b *= .42; }
     return sun * s * 1.55 + sky * mix(.35, .95, x) / PI * .5 + sun * max(U.sun.z, 0.) * .012 * (1. - x);
 }
-layout(set=0, binding=50) uniform sampler2D bodies[11];
+layout(set=0, binding=50) uniform sampler2D bodies[13];
 #include "rings.glsl"
 #include "gas.glsl"
 #include "jovecloud.glsl"

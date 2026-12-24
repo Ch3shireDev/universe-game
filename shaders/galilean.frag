@@ -4,7 +4,7 @@
 #include "common.glsl"
 #include "ground.glsl"
 #include "jupiterlight.glsl"
-layout(set=0, binding=50) uniform sampler2D bodies[11];   // 4 Io: barwa i żar lawy, 5 Europa: jasność i rdzawy nalot soli
+layout(set=0, binding=50) uniform sampler2D bodies[13];   // 4 Io: barwa i żar lawy, 5 Europa: jasność i rdzawy nalot soli
 layout(location=0) in vec3 vPos; layout(location=1) in vec2 vLocal;
 layout(location=2) in vec3 vTu; layout(location=3) in vec3 vTv; layout(location=4) flat in uint vPatch;
 layout(location=0) out vec4 outColor; layout(location=1) out vec2 outDist; layout(location=2) out vec4 outDirect; layout(location=3) out vec4 outAmb;
@@ -14,7 +14,7 @@ float plates(Spot c) {
     return smoothstep(.055, .008, b - a);
 }
 void main() {
-    Patch q = patches[vPatch]; Spot s = Spot(q.face, q.level + 6u, q.x, q.y, vLocal.x, vLocal.y); float dist = length(vPos); vec3 v = -vPos / dist, up = normalize(vPos + vec3(0, 0, U.R + U.h)); bool io = U.world == 4; float M = io ? IO_M : U.world == 5 ? EUROPA_M : U.world == 6 ? GANYMEDE_M : U.world == 10 ? IAPETUS_M : CALLISTO_M;
+    Patch q = patches[vPatch]; Spot s = Spot(q.face, q.level + 6u, q.x, q.y, vLocal.x, vLocal.y); float dist = length(vPos); vec3 v = -vPos / dist, up = normalize(vPos + vec3(0, 0, U.R + U.h)); bool io = U.world == 4; float M = io ? IO_M : U.world == 5 ? EUROPA_M : U.world == 6 ? GANYMEDE_M : U.world == 10 ? IAPETUS_M : U.world == 11 ? PLUTO_M : U.world == 12 ? CHARON_M : CALLISTO_M;
     float px = dist * 2. * U.ty / float(U.res.y) / sqrt(max(dot(v, up), .04)); Ground e = terrain(s, px * 1.3); vec3 n = normalize(cross(vTu + up * e.dx, vTv + up * e.dy)); if (dot(n, up) < 0.) n = -n;
     vec3 d = vec3(dot(up, U.axis[0]), dot(up, U.axis[1]), dot(up, U.axis[2])); vec2 uv = vec2(atan(d.y, d.x) / (2. * PI) + .5, .5 - asin(clamp(d.z, -1., 1.)) / PI);
     float steep = 1. - dot(n, up), grain = 0., blot = 0.; vec2 bump = vec2(0); vec3 albedo, glow = vec3(0); float gloss = 0., shore = 0.;
@@ -42,6 +42,18 @@ void main() {
         vec3 eye = vec3(.313912, .938174, .146083) - d; eye -= d * dot(eye, d); vec3 e1 = normalize(vec3(-d.y, d.x, 0.)); float oval = length(vec2(dot(eye, e1) / .030, dot(eye, cross(d, e1)) / .019)) + rag * .03;   // Oko Japeta z powieści Clarke'a: biały owal z czarną kropką pośrodku. Tu wymyślony, półosie 22 i 14 km
         float eye2 = 1. - smoothstep(.985, 1.015, oval); ice = max(ice, eye2);
         vec3 dust = vec3(.068, .050, .036) * (1. + .30 * rag + grain * 1.5), pure = mix(vec3(.64, .625, .59), vec3(.60, .64, .68), smoothstep(.15, .6, steep)) * mix(.66, 1.22, eye2) * mix(k, 1., eye2) * (1. + .10 * rag + grain * .7); pure *= 1. - .45 * smoothstep(.02, .0, steep) * smoothstep(.35, .75, -rag) * (1. - eye2); dust = mix(dust, dust * 3.2, .5 * e.rel * smoothstep(.55, .95, e.rel)); albedo = mix(dust, pure, ice); gloss = .02 * ice * smoothstep(.0, .5, blot);
+    } else if (U.world == 11) {   // Pluton: lód azotowy, metanowy i wodny, a na nim czerwone toliny, które opadają z mgły
+        { vec3 w1 = noise(toLevel(s, 11u)), w2 = noise(toLevel(s, 13u)); float k = 1. - smoothstep(400., 1600., px); uv += k * (w1.yz * .22 + w2.yz * .20 + vec2(crumb, -crumb) * .8) / vec2(12288., 6144.); }   // mapa ma 600 m na piksel: z bliska jej brzegi plam muszą się strzępić, a nie rozmywać
+        vec4 m = textureLod(bodies[11], uv, max(log2(px * 12288. / (4. * M)) + .1, 0.)); float n2 = smoothstep(.35, .75, m.a), l = dot(m.rgb, vec3(.3, .55, .15)), lat = degrees(asin(clamp(d.z, -1., 1.)));
+        vec3 tar = vec3(.115, .046, .024), water = vec3(.66, .61, .56); { float k = (1. - smoothstep(200., 900., px)) * .75, t = clamp((l - .20) / .42 + rag * .55, 0., 1.); vec3 crisp = m.rgb * mix(.55, 1.22, smoothstep(.36, .64, t)); m.rgb = mix(m.rgb, crisp, k * (1. - n2) * smoothstep(.0, .5, 1. - abs(2. * t - 1.) * .6)); }
+        albedo = m.rgb * (1. + .20 * rag + grain); albedo = mix(albedo, tar * (1. + .4 * rag), .35 * smoothstep(.35, .12, l) * smoothstep(-.2, .6, rag)); albedo = mix(albedo, water, smoothstep(.16, .42, steep) * .65 * (1. - n2));   // na stromych stokach spod nalotu wychodzi lód wodny, twardy jak skała
+        vec3 pure = m.rgb * (1. + .05 * rag + grain * .5); float wet = 0.;
+        if (n2 > 0.) {   // komórki konwekcji mają po 20-40 km, a między nimi biegną bruzdy. Na północy są ciemne: według analizy z lipca 2026 r. mógł je zwilżyć ciekły azot spod lodowca
+            float rim2 = plates(toLevel(s, 6u)) * .35 + plates(toLevel(s, 9u)) * .22 * (1. - smoothstep(.01, .05, px * 512. / M)), around = dot(textureLod(bodies[11], uv, max(log2(px * 12288. / (4. * M)), 0.) + 4.6).rgb, vec3(.3, .55, .15)), north = smoothstep(27., 42., lat + 5. * noise(toLevel(s, 5u)).x); wet = north * n2 * smoothstep(.035, .13, around - l + .02 * rag);   // żyła to miejsce ciemniejsze od otoczenia; próg na samą jasność dawał z orbity szarą czapę
+            pure *= 1. - .18 * rim2; pure = mix(pure, pure * vec3(.34, .33, .36), wet * .9); pure *= 1. + .12 * min(e.mount, 0.); }
+        albedo = mix(albedo, pure, n2); albedo = mix(albedo, vec3(.80, .70, .60), max(e.mount, 0.) * .55 * (1. - n2)); gloss = max(.05 * n2 * smoothstep(.0, .5, blot), wet * .9);
+    } else if (U.world == 12) {   // Charon: szary lód wodny z amoniakiem, na biegunie czerwony od metanu z Plutona
+        vec4 m = textureLod(bodies[12], uv, max(log2(px * 8192. / (4. * M)) + .1, 0.)); albedo = m.rgb * (1. + .20 * rag + grain); albedo = mix(albedo, vec3(.56, .56, .55), clamp(.55 * smoothstep(.12, .38, steep) + .35 * m.a * smoothstep(-.2, .6, rag) + .35 * e.rel * smoothstep(.6, .95, e.rel), 0., .8)); gloss = .02 * m.a;
     } else if (U.world == 7) {   // Kallisto: lód przykryty ciemnym pyłem, który zsunął się z iglic i grani
         vec2 m = textureLod(bodies[7], uv, max(log2(px * 8192. / (4. * M)) + .2, 0.)).rg; vec3 dust = vec3(.42, .365, .30) * m.x * (1. + .24 * rag + grain * 1.2), pure = mix(vec3(.62, .595, .56), vec3(.55, .59, .63), smoothstep(.15, .6, steep)) * (1. + .14 * rag + grain);
         float bare2 = clamp(max(e.mount * (.25 + .75 * smoothstep(-.45, .55, rag * 1.4 + .35 * steep)), smoothstep(.09, .34, steep) * .75) + .55 * m.y * smoothstep(-.3, .6, rag) + .30 * e.rel, 0., .92); albedo = mix(dust * (1. - .25 * smoothstep(.02, .0, steep)), pure, bare2);

@@ -115,7 +115,7 @@ Pit pits(Spot q) {
     }
     return Pit(h, dx, dy, young);
 }
-const float MOON_M = 2714179.0, MARS_M = 5310074.0, IO_M = 2855062.0, EUROPA_M = 2448551.0, GANYMEDE_M = 4132922.0, CALLISTO_M = 3781378.0, IAPETUS_M = 1134900.0;   // długość ściany sześcianu na innych światach
+const float MOON_M = 2714179.0, MARS_M = 5310074.0, IO_M = 2855062.0, EUROPA_M = 2448551.0, GANYMEDE_M = 4132922.0, CALLISTO_M = 3781378.0, IAPETUS_M = 1134900.0, PLUTO_M = 1857153.0, CHARON_M = 928341.0;   // długość ściany sześcianu na innych światach
 // h: wysokość nad morzem (m); dx, dy: pochodne na całą ścianę; rel: ok. -1 w żlebie, ok. 1 na grani; mount: 0 równina, 1 góry.
 // Kallisto: lodowe iglice wysokie na 50-100 m, które sfotografował Galileo. Ciemny pył zsuwa się z nich i zbiera u stóp. young: 1 na iglicy.
 Pit spires(Spot s, float finest) {
@@ -139,22 +139,43 @@ Pit furrows(Spot s, float finest) {
     }
     return Pit(h, dx, dy, low);
 }
+// Kierunek od środka planety dla miejsca na ścianie sześcianu.
+vec3 wayOf(Spot s) {
+    float n = float(1u << s.g), u = tan(0.785398 * (2.0 * (float(s.x) + s.fx) / n - 1.0)), v = tan(0.785398 * (2.0 * (float(s.y) + s.fy) / n - 1.0)), l = 1.0 / sqrt(1.0 + u * u + v * v), a = (s.face & 1u) == 1u ? l : -l; uint k = s.face >> 1u; u *= l; v *= l;
+    return k == 0u ? vec3(a, u, v) : k == 1u ? vec3(v, a, u) : vec3(u, v, a);
+}
+// Sputnik Planitia: czy tu leży miękki lód azotowy. Niecka jest płaska i kilka km niżej niż okolica, więc wystarczy położenie i wysokość z pomiaru. Świeży lód nie ma ani jednego krateru.
+float nitrogen(Spot s, Relief r) { if (r.h > 5400.0) return 0.0; vec3 d = wayOf(s); float a = max(-0.8554 * d.x + 0.1355 * d.y + 0.5000 * d.z, -0.9505 * d.x + 0.0332 * d.y + 0.3090 * d.z), b = -0.9976 * d.x + 0.0000 * d.y + 0.0698 * d.z, c = -0.9901 * d.x + -0.0173 * d.y + -0.1392 * d.z; return max(step01(0.956, 0.968, a), max(step01(0.970, 0.980, b), step01(0.988, 0.994, c))) * step01(5400.0, 5200.0, r.h); }
+// Pluton: na lodzie azotowym dołki po sublimacji, a na Tartarus Dorsa ostrza z lodu metanowego wysokie na kilkaset metrów, ustawione z północy na południe. young: 1 na krawędzi ostrza, -1 w dołku.
+float bladed(Spot s) { vec3 d = wayOf(s); return step01(0.955, 0.985, max(-0.6086 * d.x - 0.7790 * d.y + 0.1478 * d.z, -0.4820 * d.x - 0.8520 * d.y + 0.2060 * d.z)); }
+Pit plutoIce(Spot s, float finest, float soft, float field) {
+    float h = 0.0, dx = 0.0, dy = 0.0, edge = 0.0;
+    if (soft > 0.0) for (uint k = 12u; k <= 14u; k++) {
+        float cell = PLUTO_M / float(1u << k), w = step01(finest * 1.2, finest * 3.5, cell) * soft; if (w <= 0.0) break; float patch1 = step01(-0.15, 0.45, noise(toLevel(s, k - 5u)).x); if (patch1 <= 0.0) continue;
+        vec3 e = noise(toLevel(s, k)); float m = sqrt(e.x * e.x + 0.02), up = cell * 0.075 * w * patch1, f = up * e.x / m * float(1u << k); h += (m - 0.45) * up; dx += f * e.y; dy += f * e.z; edge -= w * patch1 * step01(0.30, 0.12, m) * 0.6; }
+    if (field <= 0.0 || soft > 0.0) return Pit(h, dx, dy, edge);
+    for (uint k = 10u; k <= 13u; k++) {
+        float cell = PLUTO_M / float(1u << k), w = step01(finest * 1.2, finest * 4.0, cell * 0.5) * field; if (w <= 0.0) break; Spot a = toLevel(s, k - 3u), b = toLevel(s, k), p = a; p.g = k + 32u; p.y = b.y; p.fy = b.fy; vec3 bend = noise(toLevel(s, k - 1u)); p.fx += bend.x * 0.25; p.fy += bend.x * 0.9; p = Spot(p.face, p.g, p.x, p.y, p.fx, p.fy); { float ix = floor(p.fx), iy = floor(p.fy); p.x += uint(int(ix)); p.y += uint(int(iy)); p.fx -= ix; p.fy -= iy; }
+        vec3 e = noise(p); float m = sqrt(e.x * e.x + 0.0025), top = 1.0 - 1.9 * m, up = (k == 10u ? 420.0 : k == 11u ? 170.0 : k == 12u ? 60.0 : 22.0) * w, f = -1.9 * e.x / m * up; h += top * up; float full = float(1u << k); dx += f * (e.y * full * 0.125 + e.z * 0.9 * bend.y * full * 0.5); dy += f * (e.z * full + e.z * 0.9 * bend.z * full * 0.5); edge = max(edge, step01(0.55, 0.95, top) * w * (k == 10u ? 1.0 : 0.6)); }
+    return Pit(h, dx, dy, edge);
+}
 struct Ground { float h; float dx; float dy; float rel; float mount; };
 // Światy bez roślin i wody: mapa, na niej dokładne kwadraty, a niżej drobne kratery i nierówności, których żadna mapa nie widzi.
 Ground bareGround(Spot s, Relief r, float finest) {
-    bool mars = WORLD == 2; float M = mars ? MARS_M : WORLD == 6 ? GANYMEDE_M : WORLD == 7 ? CALLISTO_M : WORLD == 10 ? IAPETUS_M : MOON_M, spike = 0.0, h = r.h, gx = r.dx * 4096.0, gy = r.dy * 4096.0, bright = 0.0, cell = M / 2048.0, w1 = 0.0, w2 = 0.0, c1 = 1.0, c2 = 1.0; int n = plotCount();
+    bool mars = WORLD == 2; float M = mars ? MARS_M : WORLD == 6 ? GANYMEDE_M : WORLD == 7 ? CALLISTO_M : WORLD == 10 ? IAPETUS_M : WORLD == 11 ? PLUTO_M : WORLD == 12 ? CHARON_M : MOON_M, spike = 0.0, h = r.h, gx = r.dx * 4096.0, gy = r.dy * 4096.0, bright = 0.0, cell = M / 2048.0, w1 = 0.0, w2 = 0.0, c1 = 1.0, c2 = 1.0; int n = plotCount();
     for (int i = 0; i < n; i++) { Plot p = plotAt(s, i); if (p.w <= 0.0) continue; h += (p.h - h) * p.w; gx += (p.dx - gx) * p.w; gy += (p.dy - gy) * p.w; w2 = w1; c2 = c1; w1 = p.w; c1 = M / float(1u << plotLevel(i)); }   // od zgrubnych do dokładnych
     float steep = sqrt(gx * gx + gy * gy) / M, rough = mars ? 0.008 + 0.10 * min(steep, 0.6) : 0.010 + 0.11 * min(r.slope * FACE_M / M, 0.5), ridge = mars ? step01(0.12, 0.40, steep) : 0.0;
-    uint first = WORLD == 10 ? 9u : 11u, end = WORLD == 10 ? 23u : 25u; if (WORLD == 10) cell *= 4.0;   // Japet jest mały, więc te same poziomy siatki to na nim drobniejsze kratery
+    uint first = WORLD == 10 ? 9u : WORLD == 12 ? 10u : 11u, end = WORLD == 10 || WORLD == 12 ? 23u : WORLD == 11 ? 24u : 25u; if (WORLD == 10) cell *= 4.0; if (WORLD == 12) cell *= 2.0; float soft = 0.0, sharp2 = 0.0; if (WORLD == 11) { soft = nitrogen(s, r); if (soft <= 0.0) sharp2 = bladed(s); rough *= 1.0 - 0.85 * soft; }   // Japet jest mały, więc te same poziomy siatki to na nim drobniejsze kratery
     for (uint k = first; k <= end; k++, cell *= 0.5) {
         float w = step01(finest * 1.2, finest * 3.5, cell); if (w <= 0.0) break; if (cell > 3.0 * c1) w *= 1.0 - w1; if (cell > 3.0 * c2) w *= 1.0 - w2; if (k == first) w *= 0.5;   // skale, które zna mapa albo model, zostawiamy prawdzie
-        if (w <= 0.0) continue; Spot q = toLevel(s, k); Pit c = Pit(0.0, 0.0, 0.0, 0.0); if (WORLD == 10 ? k < 20u : !mars || (k < 23u && ridge < 0.9)) c = pits(q); vec3 e = noise(q); float a = rough * (k > 17u ? 0.7 : 1.0), few = mars ? (1.0 - ridge) * (k < 17u ? 0.75 : 0.30) : 1.0;   // na Marsie małe kratery zasypał piasek
+        if (w <= 0.0) continue; Spot q = toLevel(s, k); Pit c = Pit(0.0, 0.0, 0.0, 0.0); if (WORLD >= 10 ? k < 20u && soft + sharp2 < 0.5 : !mars || (k < 23u && ridge < 0.9)) c = pits(q); vec3 e = noise(q); float a = rough * (k > 17u ? 0.7 : 1.0), few = mars ? (1.0 - ridge) * (k < 17u ? 0.75 : 0.30) : 1.0;   // na Marsie małe kratery zasypał piasek
         if (ridge > 0.0) { float m = sqrt(e.x * e.x + 0.02), f = -2.0 * e.x / m; e = vec3(e.x * (1.0 - ridge) + (1.0 - 3.2 * m) * ridge * 0.7, e.y * (1.0 - ridge + f * 1.12 * ridge), e.z * (1.0 - ridge + f * 1.12 * ridge)); }   // ściany kanionów: ostre żebra zamiast kopców
         h += (c.h * few + e.x * a) * w * cell; gx += (c.dx * few + e.y * a) * w * M; gy += (c.dy * few + e.z * a) * w * M; bright = max(bright, c.young * few * w * (k < 20u ? 1.0 : 0.6));
     }
     if (WORLD == 6) { Pit g = furrows(s, finest); h += g.h; gx += g.dx; gy += g.dy; spike = g.young; }
+    if (WORLD == 11) { Pit g = plutoIce(s, finest, soft, sharp2); h += g.h; gx += g.dx; gy += g.dy; spike = g.young; }
     if (WORLD == 7) { Pit g = spires(s, finest); h += g.h; gx += g.dx; gy += g.dy; spike = g.young; }
-    return Ground(h, gx, gy, bright, WORLD == 6 || WORLD == 7 ? spike : mars ? 0.42 + 0.5 * ridge : 0.42);
+    return Ground(h, gx, gy, bright, WORLD == 6 || WORLD == 7 || WORLD == 11 ? spike : mars ? 0.42 + 0.5 * ridge : 0.42);
 }
 // Wyspy na jeziorze Loki: szerokie na 2,5-4,5 km, co ok. 11 km, zakotwiczone w dnie (sonda Juno, 2024). young: 1 na wyspie, mniej w pasie przy brzegu.
 Pit isles(Spot s) {

@@ -64,10 +64,14 @@ inline Planet SUN{"Słońce", SUN_R, nullptr, &SUN_AIR, 274.0, 8, 0, "Słońca",
 // Saturn: zero to 1 bar, promień równikowy. Japet: kula odniesienia leży niżej niż dna największych kraterów.
 inline Planet SATURN{"Saturn", SATURN_R, nullptr, &SATURN_AIR, 10.44, 9, 0, "Saturna", 60268. / 54364, -SATURN_R};
 inline Planet IAPETUS{"Japet", 734'500.0 - 12000, nullptr, nullptr, .223, 10, 12000, "Japeta"};
-inline const Planet& hostOf(const Planet& p) { return p.id == 10 ? SATURN : JUPITER; }  // olbrzym, wokół którego krąży księżyc
-inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN, &SATURN, &IAPETUS}; inline constexpr int WORLD_COUNT = 11;  // kolejność jak w U.world
+// Pluton i Charon, z prawdziwych pomiarów sondy New Horizons. Oba są zwrócone do siebie zawsze tą samą stroną.
+inline Planet PLUTO{"Pluton", 1'188'300.0 - 6000, nullptr, nullptr, .620, 11, 6000, "Plutona"};
+inline Planet CHARON{"Charon", 606'000.0 - 15000, nullptr, nullptr, .288, 12, 15000, "Charona"};
+inline const Planet& hostOf(const Planet& p) { return p.id == 10 ? SATURN : p.id == 11 ? CHARON : p.id == 12 ? PLUTO : JUPITER; }  // olbrzym, wokół którego krąży księżyc
+inline Planet* const WORLDS[] = {&EARTH, &MOON, &MARS, &JUPITER, &IO, &EUROPA, &GANYMEDE, &CALLISTO, &SUN, &SATURN, &IAPETUS, &PLUTO, &CHARON}; inline constexpr int WORLD_COUNT = 13;  // kolejność jak w U.world
+static_assert(std::size(WORLDS) == WORLD_COUNT);
 inline const Planet* HERE = &EARTH;                    // świat, w którego układzie jest kamera; zmienia go settle() z voyage.hpp
-inline double reachOf(const Planet& p) { return p.id == 1 ? 6e7 : p.id == 2 ? 5e8 : p.id == 3 ? 6e9 : p.id == 4 ? 2.5e7 : p.id == 5 ? 4e7 : p.id == 6 ? 6e7 : p.id == 7 ? 7e7 : p.id == 8 ? 2.5e10 : p.id == 9 ? 6e9 : p.id == 10 ? 3e7 : 1e30; } // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
+inline double reachOf(const Planet& p) { return p.id == 1 ? 6e7 : p.id == 2 ? 5e8 : p.id == 3 ? 6e9 : p.id == 4 ? 2.5e7 : p.id == 5 ? 4e7 : p.id == 6 ? 6e7 : p.id == 7 ? 7e7 : p.id == 8 ? 2.5e10 : p.id == 9 ? 6e9 : p.id == 10 ? 3e7 : p.id == 11 ? 2e8 : p.id == 12 ? 6e6 : 1e30; } // bliżej niż tyle od środka ciała lecimy w jego układzie; dalej rządzi Ziemia
 
 // Gaz w tym miejscu, tempo spadania, pole ochronne i bieg czasu: Jowisz albo Słońce. h: Planet::column.
 inline GasPoint gasAt(const Planet& e, double h) { return e.star() ? sunAt(h) : e.id == 9 ? saturnAt(h) : joveAt(h); }
@@ -171,6 +175,21 @@ inline Placeholder PLACEHOLDERS[] = {
     {&IAPETUS, "Granica bieli i czerni", 27, -5, 2.2e4, -1, 1, {}, -16, 250},
     {&IAPETUS, "Krater Turgis", 5, -28.4, 1.6e4, -1, 1, {}, -7, 0},
     {&IAPETUS, "Oko Japeta", 0, 0, 260, -1, 1, {}, 5, 0},   // miejsce wpisuje aimMonolith
+    // Pluton: Słońce stoi teraz 60 stopni nad równikiem, więc na północy trwa dzień polarny, a na południu noc.
+    {&PLUTO, "Pluton, cała tarcza", 28, 175, 3.4e6, -1, 1, {}, -88, 0},
+    {&PLUTO, "Brzeg serca, góry al-Idrisi", 35.5, 160.5, 3500, -1, 1, {}, -9, 262},
+    {&PLUTO, "Ślady ciekłego azotu", 40, 169, 1.6e5, -1, 1, {}, -50, 200},
+    {&PLUTO, "Góry Tenzinga, 6 km lodu", -12.2, 177.2, 2500, -1, 1, {}, -3, 195},
+    {&PLUTO, "Wright Mons, lodowy wulkan", -16.8, 173.6, 1.6e4, -1, 1, {}, -13, 185},
+    {&PLUTO, "Ostrza Tartarus Dorsa", 13, 232, 1200, -1, 1, {}, -9, 205},
+    {&PLUTO, "Charon nad horyzontem", 22, 62, 700, -1, 1, {}, 9, 255},
+    {&PLUTO, "Mgła Plutona pod słońce", -60, 0, 1.5e6, -1, 1, {}, -88, 0},
+    {&CHARON, "Charon, cała tarcza", 25, 5, 1.7e6, -1, 1, {}, -88, 0},
+    {&CHARON, "Wielki kanion Charona", 13.2, -20.5, 3500, -1, 1, {}, -5, 58},
+    {&CHARON, "Kubrick Mons, góra w fosie", 6.6, 30.8, 5500, -1, 1, {}, -14, 180},
+    {&CHARON, "Góry Clarke'a", -1.9, 7.1, 5000, -1, 1, {}, -12, 180},
+    {&CHARON, "Neverland, czerwony biegun", 70, 40, 9e4, -1, 1, {}, -28, 5},
+    {&CHARON, "Pluton nad Charonem", 14, 64, 400, -1, 1, {}, 12, 262},
 };
 
 // Monolit. W powieści Clarke'a stoi na Japecie, pośrodku białego owalu, i ma ok. 2 km; w filmie Kubricka pierwszy (3,4 m) wykopano w kraterze Tycho na Księżycu. Proporcje 1:4:9. Nie ma go na liście miejsc ani na podpisach.

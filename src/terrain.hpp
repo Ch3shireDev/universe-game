@@ -11,7 +11,7 @@
 
 // shaders/height.glsl jako C++: te same wzory po obu stronach, więc kolizje zgadzają się z obrazem.
 namespace glsl {
-using uint = uint32_t; using std::floor; using std::min; using std::max; using std::clamp; using std::cos; using std::sin;
+using uint = uint32_t; using std::floor; using std::min; using std::max; using std::clamp; using std::cos; using std::sin; using std::tan; using std::sqrt;
 struct vec2 { float x, y; }; struct vec3 { float x, y, z; };
 inline float length(vec2 a) { return std::hypot(a.x, a.y); }
 inline float pow(double a, float b) { return std::pow(float(a), b); }
@@ -20,7 +20,7 @@ inline double max(double a, double b) { return a > b ? a : b; }
 inline float clamp(float v, double a, double b) { return std::clamp(v, float(a), float(b)); }
 inline thread_local const int16_t* mapData = nullptr; inline thread_local int world = 0; // mapa świata, o który ktoś właśnie pyta (ustawia Terrain)
 #define WORLD world
-struct PlotData { uint face; int x, y, low; uint level; float unit; std::vector<int16_t> h; }; inline std::vector<PlotData> plots; inline int plotFrom[9]{}, plotMany[9]{}; // dokładne kwadraty z moon.hpp; dla każdego świata: pierwszy i ile ich jest
+struct PlotData { uint face; int x, y, low; uint level; float unit; std::vector<int16_t> h; }; inline std::vector<PlotData> plots; inline int plotFrom[WORLD_COUNT]{}, plotMany[WORLD_COUNT]{}; // dokładne kwadraty z moon.hpp; dla każdego świata: pierwszy i ile ich jest
 inline int plotCount() { return plotMany[world]; } inline const PlotData& plotOf(int i) { return plots[size_t(plotFrom[world] + i)]; } inline uint plotLevel(int i) { return plotOf(i).level; } inline uint plotFace(int i) { return plotOf(i).face; } inline int plotX(int i) { return plotOf(i).x; } inline int plotY(int i) { return plotOf(i).y; }
 inline float plotCell(int i, int x, int y) { const auto& p = plotOf(i); return float(p.h[size_t(y) * 2048 + size_t(x)]) * p.unit + float(p.low); }
 inline constexpr int SIDE = 4099; // 4097 próbek i ramka
@@ -111,8 +111,8 @@ private:
         for (int i = 0; i < 4; i++) rad = std::max(rad, length(Terrain::direction(f, (x + (i & 1)) / n, (y + (i >> 1)) / n) - mid) * R);
         // Wysokość środka z mapy, a zapas na góry wokół proporcjonalny do rozmiaru kawałka.
         // Szum dodaje w górach setki metrów do mapy: małe kawałki liczą prawdziwą wysokość, inaczej grunt pod nogami znikał.
-        const double tall = E->id == 4 || E->id == 10 ? 23000 : 9000; double h = 0, spare = tall; // góry na Io sięgają 17,5 km
-        if (level > 5) { h = E->terrain ? middle(f, level, x, y, mid, size) : 0; spare = level > 11 ? size * 1.3 + 40 : std::min(tall, size * (E->id == 4 || E->id == 10 ? 1.3 : .8) + 1000); }
+        const double tall = E->id == 4 || E->id >= 10 ? 23000 : 9000; double h = 0, spare = tall; // góry na Io sięgają 17,5 km
+        if (level > 5) { h = E->terrain ? middle(f, level, x, y, mid, size) : 0; spare = level > 11 ? size * 1.3 + 40 : std::min(tall, size * (E->id == 4 || E->id >= 10 ? 1.3 : .8) + 1000); }
         dvec3 c = mid * (R + h) - C; double bound = rad * (1 + h / R) + spare;
         for (int i = 0; i < 4; i++) if (dot(c, P[i]) < -bound) return;
         double angle = std::acos(std::clamp(dot(mid, up), -1., 1.)) - rad / R * 1.1;

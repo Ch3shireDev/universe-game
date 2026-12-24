@@ -1,0 +1,12 @@
+// Mgła Plutona: ok. 20 cienkich warstw aż po 200 km, niebieska, bo cząstki są mniejsze niż fala światła. To ona, a nie gaz, ustala temperaturę powietrza (teleskop Webba, 2025).
+// W dzień z góry prawie jej nie widać; pod słońce zamienia się w niebieski pierścień. Grubość podkręcona ok. dwukrotnie. C: środek Plutona względem kamery, R: promień powierzchni.
+float plutoLayers(float h, vec3 up) { float w = h + 1400. * sin(up.x * 9. + up.z * 5.) + 900. * sin(up.y * 14. - up.x * 6.), s = pow(.5 + .5 * sin(w / 10.5e3 * 6.2832), 3.) + .5 * pow(.5 + .5 * sin(w / 4.1e3 * 6.2832 + 1.), 4.); return (.34 + 1.9 * s * smoothstep(1e3, 7e3, h) * smoothstep(190e3, 60e3, h)) * exp(-h / 46e3) + .9 * exp(-h / 3.5e3); }
+vec4 plutoHaze(vec3 d, vec3 C, float R, vec3 S, float most, float jitter) {
+    const float TOP = 230e3; float b = dot(d, C), q = dot(C, C) - b * b, rt = R + TOP, disc = rt * rt - q; if (disc <= 0. || b + sqrt(disc) <= 0.) return vec4(0, 0, 0, 1); disc = sqrt(disc); float t0 = max(b - disc, 0.), t1 = min(b + disc, most); if (q < R * R && b > 0.) t1 = min(t1, b - sqrt(R * R - q)); if (t1 <= t0) return vec4(0, 0, 0, 1);
+    float c = dot(d, S), g = .62, ph = (1. - g * g) / (4. * PI * pow(1. + g * g - 2. * g * c, 1.5)) * .8 + .2 / (4. * PI) * (.6 + .6 * c * c), T = 1., mid = clamp(b, t0, t1); vec3 sum = vec3(0); const int N = 56;
+    for (int i = 0; i < N; i++) {   // próbki gęściej tam, gdzie promień jest najniżej
+        float x = (float(i) + jitter) / float(N) * 2. - 1., y = sign(x) * x * x, t = x < 0. ? mid + y * (mid - t0) : mid + y * (t1 - mid), ds = 4. * abs(x) / float(N) * (x < 0. ? mid - t0 : t1 - mid); vec3 p = d * t - C; float r = length(p), h = r - R; if (h < 0.) h = 0.; vec3 up = p / r; float n = 4.6e-7 * plutoLayers(h, up), m = dot(up, S), st = exp(-n * ds);
+        float low = r * sqrt(max(1. - m * m, 0.)) - R, sun = m > 0. ? 1. : smoothstep(-6e3, 9e3, low); vec3 light = mix(vec3(1.), vec3(1., .72, .50), m > 0. ? 0. : smoothstep(50e3, 3e3, low) * .8) * sun; sum += T * (1. - st) * light * vec3(.46, .70, 1.15) * ph; T *= st; }
+    if (q > R * R && b > 0.) { float low = sqrt(q) - R, s = pow(.5 + .5 * sin((low + 900. * sin(dot(cross(d, C / max(length(C), 1.)), vec3(31., 17., 23.)))) / 10.5e3 * 6.2832), 3.); sum *= mix(1., .55 + 1.15 * s, smoothstep(2e3, 1e4, low) * smoothstep(220e3, 90e3, low) * .8); }   // na brzegu tarczy widać pojedyncze warstwy
+    return vec4(sum * 1.5, T);
+}
