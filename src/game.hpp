@@ -163,7 +163,8 @@ static int play(Renderer& r, const AirTables& air, Text& text, Display* dpy, int
         ride.beyond = 1e30; for (const Planet* p : WORLDS) if (p != HERE) ride.beyond = std::min(ride.beyond, std::max(length(f.pos - sky.other(*HERE, *p)) - p->radius, 0.));
         if (led) f.boost = 1; else if (trip.on) { f.boost = 1; if (trip.step(f, ride, sky, in, dt, demo > 0 ? trip.total / demo : down(XK_Shift_L) ? 4 : 1)) { before = f.pos - ride.vel * dt; lastAlt = 1e30; } if (!trip.on) { ride.hover = !ride.grounded; note = trip.name; noteShow = 5; } }
         else if (pilot.on) { f.boost = 1; pilot.step(f, ride, (*HERE), in, dt, demo > 0 ? pilot.total / demo : down(XK_Shift_L) ? 4 : 1); if (!pilot.on) { ride.hover = !ride.grounded; note = std::string(pilot.name) + (ride.hover ? ". Zawis trzyma Cię w miejscu, F go puszcza" : ""); noteShow = 5; } }
-        else if (heavy) { f.boost = 1; ride.step(f, (*HERE), in, dt, wheel, down(XK_Shift_L)); }
+        else if (heavy) { f.boost = 1; const bool stood = ride.grounded; ride.step(f, (*HERE), in, dt, wheel, down(XK_Shift_L));
+            if (extra.any() && stood && !ride.grounded && in.up > .05 && !ride.hover) { ride.hover = true; note = "Lecisz. Zawis trzyma Cię w powietrzu, F go puszcza"; noteShow = 4; } } // w scenariuszu się ogląda, więc puszczona Spacja nie zrzuca na bruk
         else { pace *= std::pow(wheel * (down(XK_Shift_L) ? 4 : 1) / pace, 1 - std::exp(-dt * 9)); f.boost = pace; f.step((*HERE), in, dt); f.boost = wheel; } // Shift i kółko rozpędzają płynnie
         if (!trip.on && track.empty() && (demo == 0 || o.pilot) && !(extra.any() && HERE == &EARTH && Scenarios::anchored(sky)) && settle(f, &ride.vel, sky)) { before = f.pos - ride.vel * dt; lastAlt = 1e30; note = HERE->id ? std::string("Teraz przyciąga Cię ") + HERE->name : "Wracasz pod władzę Ziemi"; noteShow = 5; }
         double speed = dt > 0 ? length(f.pos - before) / dt : 0;

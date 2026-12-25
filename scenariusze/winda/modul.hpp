@@ -1,22 +1,22 @@
 #pragma once
-// Winda kosmiczna: trzon gruby na kilka kilometrów, z oceanu przy ujściu Amazonki przez orbitę geostacjonarną do przeciwwagi 100 tys. km nad Ziemią.
+// Winda kosmiczna: trzon gruby na kilka kilometrów, z Zatoki Gwinejskiej przez orbitę geostacjonarną do przeciwwagi 100 tys. km nad Ziemią.
 // Stoi pionowo, bo środek masy leży nad orbitą geostacjonarną i cała konstrukcja obraca się razem z Ziemią.
 #include "scenario.hpp"
 
 struct LiftScenario : Scenario {
-    static constexpr double LAT = 0, LON = -47.5, GEO = 42'164e3 - 6'371'008.8, TOP = 1e8, GAP = 60e3, PACE = 500; // m nad poziomem morza; GAP, PACE: odstęp i prędkość pociągów
+    static constexpr double LAT = 0, LON = 5, GEO = 42'164e3 - 6'371'008.8, TOP = 1e8, GAP = 60e3, PACE = 500; // m nad poziomem morza; GAP, PACE: odstęp i prędkość pociągów
     static constexpr double STOPS[] = {400, GEO - 1.6e5, TOP - 6e4};
     static constexpr double MU = 398600.4418e9, TURN = 2 * std::numbers::pi / 86164.1;
     bool riding = false; double z = 0, v = 0, slid = 0; int way = 1; // slid: droga w ostatniej klatce, także przy przyspieszonym czasie
     LiftScenario() : Scenario("winda", "Winda kosmiczna") {}
-    double zero() const override { return Sky::at(1'782'073'800 + 12 * 86400).days; } // 3 lipca 2026, 20:30 UTC: późne popołudnie przy ujściu Amazonki
+    double zero() const override { return Sky::at(1'782'061'200 + 14 * 86400).days; } // 5 lipca 2026, 17:00 UTC: późne popołudnie w Zatoce Gwinejskiej, pogodnie tam i w Warszawie
     static dvec3 axis() { return normalize(EARTH.point(LAT, LON)); }
     std::vector<Spot> spots() const override {
         const auto from = [](const char* n, double away, double high, double look, double pitch, double min = 0) { // z odległości away od liny, twarzą do niej
             const double k = away / (EARTH.radius + high) * 180 / std::numbers::pi, o = radians(look); return Spot{n, LAT - k * std::cos(o), LON - k * std::sin(o), high, look, pitch, min}; };
-        return {from("Winda o zmierzchu, 17 km od osi", 17500, 300, 75, 36, 48), from("U podnóża, między filarami", 6200, 500, 60, 62, 0), from("Nad chmurami", 42e3, 11e3, 80, 14, 25), from("100 km, granica kosmosu", 160e3, 1e5, 70, -4, 0), from("Stacja geostacjonarna", 15e6, GEO + 3e6, 20, -10), from("Przeciwwaga, 100 tys. km", 6e5, TOP + 1e5, 20, -4),
-                Spot{"Winda widziana z Warszawy", 52.2497, 21.0122, 80, 253, 8, 2790}, Spot{"Cała winda ze 120 tys. km", 15, -125, 120e6, 94, -69, 0},
-                Spot{"Winda widziana z Księżyca", 64, -45, 40, 140, 14, 7740, &MOON}};
+        return {Spot{"Stare Miasto, winda nad dachami", 52.24995, 21.01215, 6, 199, 18, 60}, from("Winda o zmierzchu, 17 km od osi", 17500, 300, 75, 36, 48), from("U podnóża, między filarami", 6200, 500, 60, 62, 0), from("Nad chmurami", 42e3, 11e3, 80, 14, 25), from("100 km, granica kosmosu", 160e3, 1e5, 70, -4, 0), from("Stacja geostacjonarna", 15e6, GEO + 3e6, 20, -10), from("Przeciwwaga, 100 tys. km", 6e5, TOP + 1e5, 20, -4),
+                Spot{"Winda nad Warszawą", 52.2497, 21.0122, 80, 199, 18, 105}, Spot{"Cała winda ze 120 tys. km", 15, -72.5, 120e6, 94, -69, 0},
+                Spot{"Winda widziana z Księżyca", 64, -45, 40, 140, 14, 4860, &MOON}};
     }
     // Kształt trzonu, ten sam co w obraz.comp. Równo naprężona lina grubieje wykładniczo z potencjałem: 5 km przy ziemi, 300 km na orbicie geostacjonarnej.
     static double body(double h) { const auto deep = [](double r) { return -MU / r - .5 * TURN * TURN * r * r; }; const double g = deep(EARTH.radius); return 2500 * std::exp(4.1 * (deep(EARTH.radius + std::max(h, 0.)) - g) / (deep(EARTH.radius + GEO) - g)); }
@@ -49,7 +49,7 @@ struct LiftScenario : Scenario {
         d[5] = {float(std::fmod(std::max(h, 0.), 65536.)), float(std::fmod(std::max(h, 0.), 16777216.)), riding ? float(slid) : 0, 0}; d[6] = e.centre(); return true;
     }
     std::vector<std::string> say(const Flight& f, const Sky&) override {
-        if (HERE != &EARTH) return {}; const double h = riding ? z : dot(f.pos, axis()) - EARTH.radius; if (!riding) return {length(f.pos - axis() * dot(f.pos, axis())) < reach(h) + 60e3 && h < TOP + 3e5 ? "Winda kosmiczna: E wsiada do kabiny" : "Winda kosmiczna: 0° N, 47,5° W, przy ujściu Amazonki"};
+        if (HERE != &EARTH) return {}; const double h = riding ? z : dot(f.pos, axis()) - EARTH.radius; if (!riding) return {length(f.pos - axis() * dot(f.pos, axis())) < reach(h) + 60e3 && h < TOP + 3e5 ? "Winda kosmiczna: E wsiada do kabiny" : "Winda kosmiczna: 0° N, 5° E, w Zatoce Gwinejskiej, na południe od Polski"};
         const double g = feels(h); double room = 1e30; for (double s : STOPS) if ((s - z) * way > 1) room = std::min(room, (s - z) * way);
         return {std::string("Kabina ") + (std::abs(v) < .05 ? "stoi" : (v > 0 ? "w górę " : "w dół ") + (std::abs(v) < 1000 ? fmt("%.0f km/h", std::abs(v) * 3.6) : fmt("%.1f km/s", std::abs(v) / 1000))) + (std::abs(g) < .02 ? "   nieważkość" : g > 0 ? fmt("   ważysz %.0f%% tego co na ziemi", g / .0980665) : fmt("   ciągnie Cię od Ziemi: %.1f%% ciężaru", -g / .0980665)) + (room < 1e29 ? "   do przystanku " + distanceText(room) : ""),
                 h > GEO - 2e5 && h < GEO + 2e5 ? "Stacja geostacjonarna: stąd rzeczy same nie spadają" : h > TOP - 2e5 ? "Przeciwwaga: puszczony stąd statek odlatuje od Ziemi na zawsze" : ""};
@@ -59,7 +59,7 @@ struct LiftScenario : Scenario {
     void test(const std::function<void(bool, const char*, double)>& check) override {
         check(std::abs(feels(GEO)) < .002, "winda: na orbicie geostacjonarnej ciężar znika, m/s²", feels(GEO)); check(feels(TOP) < -.3, "przeciwwaga napina linę, m/s²", feels(TOP));
         check(std::abs(body(0) - 2500) < 1 && std::abs(body(GEO) - 2500 * std::exp(4.1)) < 100 && body(TOP) < body(GEO) / 3, "trzon najgrubszy na orbicie geostacjonarnej, promień km", body(GEO) / 1e3); { double low = 1e9; for (double q = 100; q < TOP; q *= 1.01) low = std::min(low, length(seat(q) - axis() * dot(seat(q), axis())) - reach(q)); check(low > 39, "kabina jedzie przed ścianą, m", low); }
-        { Flight f; f.place(MOON, 64, -45, 40); const Sky sky{zero() + 7740 / 1440., {}, {}}; const Planet* was = HERE; HERE = &MOON; const Home e(f, sky); const double far = length(e.pos); check(e.near() && far > 3.4e8 && far < 4.1e8, "z Księżyca do środka Ziemi, tys. km", far / 1e6); const auto c = e.centre(); check(c[2] > 0 && std::abs(std::hypot(c[0], c[1], c[2]) / far - 1) < 1e-5, "Ziemia nad horyzontem w miejscu widokowym na Księżycu, stopnie", std::asin(c[2] / far) * 180 / std::numbers::pi); HERE = was; }
+        { Flight f; f.place(MOON, 64, -45, 40); const Sky sky{zero() + 4860 / 1440., {}, {}}; const Planet* was = HERE; HERE = &MOON; const Home e(f, sky); const double far = length(e.pos); check(e.near() && far > 3.4e8 && far < 4.1e8, "z Księżyca do środka Ziemi, tys. km", far / 1e6); const auto c = e.centre(); check(c[2] > 0 && std::abs(std::hypot(c[0], c[1], c[2]) / far - 1) < 1e-5, "Ziemia nad horyzontem w miejscu widokowym na Księżycu, stopnie", std::asin(c[2] / far) * 180 / std::numbers::pi); HERE = was; }
         riding = true; z = STOPS[0]; v = 0; way = 1; double t = 0; while (z < 1e5 && t < 1e4) advance(1 / 60.), t += 1 / 60.; check(t > 200 && t < 600, "kabina do granicy kosmosu, s", t); while (z < STOPS[1] - 1 && t < 2e4) advance(1 / 15.), t += 1 / 15.; check(t < 5400 && std::abs(z - STOPS[1]) < 2 && std::abs(v) < 6, "kabina do stacji geostacjonarnej, min", t / 60); riding = false;
     }
 };

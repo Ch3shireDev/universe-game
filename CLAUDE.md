@@ -178,6 +178,7 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 - Chmury przy krawędzi dachu są przetarte przez `cloudmix.comp`: `cloudAt` bierze je kawałek dalej, bo inaczej dachy mają świecące obwódki.
 - Winda ma być wielka, majestatyczna i zajmować istotną część nieba (słowa użytkownika). Kształt trzonu liczą tak samo `body`/`reach` w `modul.hpp` i `body`/`flare` w `obraz.comp`. W `map` ograniczenie kroku dawaj do `lim`, nie do odległości: inaczej granice kratek udają ściany.
 - Winda i pierścień mają być widoczne i z Ziemi, i z Księżyca (słowa użytkownika). W układzie innego ciała położenie daje `Scenario::Home`, światło `sunHome`, a zasłanianie przez Ziemię `homeHit`; `U.R`, `U.h` i `U.sun.z` dotyczą wtedy Księżyca. Seria odległych `--pose` w jednym uruchomieniu zostawia w kadrze resztki poprzedniego: takie ujęcia rób osobno.
+- Winda stoi na 5° E, żeby było ją widać znad dachów Rynku; start jest na Starówce (życzenie użytkownika), 5 lipca 2026, bo wtedy jest pogodnie i tam, i przy windzie. W scenariuszach start z ziemi sam włącza zawis (`game.hpp`), poza nimi puszczona Spacja ma dalej spadać.
 - `Sky::moonPath` podmienia tor Księżyca. Spadający Księżyc ma zasięg obejmujący Warszawę, dlatego `anchored` wyłącza wtedy `settle`.
 - Pogoda zależy od `Sky::blown`: `Scenarios::go` zeruje wiatr, więc terminy wybieraj na `--scenario` z `--pose`, a nie na zwykłych ujęciach.
 - Spis `build/scenariusze.hpp` pisze Makefile przy czytaniu; plik tymczasowy ma numer procesu, bo `make -q` bywa uruchamiane równolegle.
