@@ -64,6 +64,11 @@ vec3 surface(int k, vec3 p, vec3 n, float foot, out float glow) {
 }
 float march(vec3 o, vec3 d, float t, float end, float px) { for (int i = 0; i < 220 && t < end; i++) { vec3 q = o + d * t; float e = map(q); if (e < max(.004, px * t * .45)) return t; t += min(e, max(lim, px * t)); if (d.z > 0. && q.z > TOP + 3e5) break; } return -1.; }
 float shade(vec3 q, vec3 l, float t, float near) { float lit = 1.; for (int i = 0; i < 36 && t < 6e6; i++) { vec3 s = q + l * t; float k = map(s); if (k < near) return 0.; lit = min(lit, 90. * k / t); t += min(max(k, near), max(lim, near)); } return lit; }
+// Czy cień w ogóle może tu paść: promień do Słońca musi minąć trzon albo przejść przez którąś obręcz. Bez tego marsz liczyłby się dla każdego skrawka Warszawy.
+bool shaded(vec3 q, vec3 l) {
+    float r = length(q.xy), side = abs(q.x * l.y - q.y * l.x) / max(length(l.xy), 1e-4); if (r < 17e3 || dot(q.xy, l.xy) < 0. && side < 12e3) return true;
+    for (int k = 0; k < 9; k++) { float up = 35793e3 * exp(float(k - 8)) + BASE - q.z; if (length(q.xy + l.xy * up / l.z) < 11500. * pow(2.3, float(k)) * 1.1) return true; } return false;
+}
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(p, U.res))) return; vec3 w = ray(vec2(p) + .5), d = vec3(dot(w, X), dot(w, Y), dot(w, Z)), o = vec3(at, 0.); vec4 was = imageLoad(hdrI, p); vec3 c = was.rgb; float px = 2. * U.ty / float(U.res.y); vec2 solid = solidAt(p); float have = solid.x; vec3 l = vec3(dot(U.sun, X), dot(U.sun, Y), dot(U.sun, Z));
     // Kto mija całość z daleka, nie marszuje: walec o promieniu największej obręczy.
@@ -80,9 +85,9 @@ void main() {
         vec3 h2 = normalize(l - d); O += sun * lit * pow(max(dot(n, h2), 0.), 40.) * (kind == 8 || kind == 11 ? 0. : .05); O += vec3(1., .80, .54) * glow * mix(.004, .017, night);
         if (kind == 5) O += alb / PI * sun * .28 * max(-dot(n, l), 0.) * vec3(1., .94, .85);   // prześwit przez ogniwa, gdy obręcz stoi pod słońce
         O *= 1. + 3.5 * smoothstep(5e6, 2e7, hit) * smoothstep(8e4, 2e4, U.h) * smoothstep(0., .25, U.sun.z) * float(HOME.w < .5);   // w dzień z ziemi podbite, inaczej ginie w błękicie nisko nad horyzontem
-        float T1; vec3 v = finish(through(p, w, hit, O, T1)); c = mix(c, v, thin * openTo(p, hit)); dirty = true;
+        float T1; vec3 v = finish(through(p, w, hit, hit > 12e3 ? 12e3 + (hit - 12e3) * mix(.22, 1., smoothstep(6e4, 4e5, hit)) : hit, O, T1)); c = mix(c, v, thin * openTo(p, hit)); dirty = true;
     } else if (HOME.w < .5 && have < 4e5 && l.z > .01 && U.h < 6e4) {   // cień całej budowli na oceanie
-        vec3 q = o + d * have; if (length(q.xy) < 3e5) { float lit = shade(q + vec3(0, 0, 5.), l, 20., 1. + px * have * .3); if (lit < .99) { c *= 1. - .62 * (1. - lit) * solid.y * exp(-have / 7e4) * smoothstep(.01, .08, l.z); dirty = true; } }
+        vec3 q = o + d * have; if (length(q.xy) < 3e5 && shaded(q, l)) { float lit = shade(q + vec3(0, 0, 5.), l, 20., 1. + px * have * .3); if (lit < .99) { c *= 1. - .62 * (1. - lit) * solid.y * exp(-have / 7e4) * smoothstep(.01, .08, l.z); dirty = true; } }
     }
     if (dirty) put(p, was.rgb, c, was.a);
 }

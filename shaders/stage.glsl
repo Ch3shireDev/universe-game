@@ -29,12 +29,14 @@ vec4 cloudAt(ivec2 p, out float far) {
     far = sum / fw; return cl / w;
 }
 // Co zostaje z barwy O z odległości t po przejściu przez powietrze, mgłę i chmury. T: ile światła dociera.
-vec3 through(ivec2 p, vec3 d, float t, vec3 O, out float T1) {
-    vec3 T, c = atmosphere(d, U.h < 2e5 && t > 3e6 ? -1. : t, t < 15e3 ? 12 : 40, T); c += O * T; T1 = dot(T, vec3(.2126, .7152, .0722)); vec2 at = (vec2(p) + .5) / vec2(U.res); bool misty = airStrength() > 0.;
-    if (misty) { vec4 f = airAt(at, min(t, airReach())); c = haze(c, f, 1.); T1 *= f.a; }
+// air: droga w powietrzu, krótsza od t, gdy rzecz ma być widoczna mimo mgiełki; chmury liczą się z prawdziwej odległości.
+vec3 through(ivec2 p, vec3 d, float t, float air, vec3 O, out float T1) {
+    vec3 T, c = atmosphere(d, U.h < 2e5 && t > 3e6 ? -1. : air, t < 15e3 ? 12 : 40, T); c += O * T; T1 = dot(T, vec3(.2126, .7152, .0722)); vec2 at = (vec2(p) + .5) / vec2(U.res); bool misty = airStrength() > 0.;
+    if (misty) { vec4 f = airAt(at, min(air, airReach())); c = haze(c, f, 1.); T1 *= f.a; }
     float far; vec4 cl = cloudAt(p, far); if (far < t && cl.a < .999) { if (misty) cl.rgb = haze(cl.rgb, airAt(at, min(far, airReach())), 1. - cl.a); c = c * cl.a + cl.rgb; T1 *= cl.a; }
     float a = acos(clamp(dot(d, U.sun), -1., 1.)); return c + (T1 > .02 ? U.sunSeen * (.25 * exp(-a * 45.) + .012 * exp(-a * 9.)) : vec3(0));
 }
+vec3 through(ivec2 p, vec3 d, float t, vec3 O, out float T1) { return through(p, d, t, t, O, T1); }
 // Zapis piksela razem z poprawką histogramu, z którego oko bierze jasność.
 void put(ivec2 p, vec3 was, vec3 c, float alpha) {
     if ((p.x & 3) == 0 && (p.y & 3) == 0) { float a = log2(max(dot(was, vec3(.2126, .7152, .0722)) / U.exposure, 1e-9)), b = log2(max(dot(c, vec3(.2126, .7152, .0722)) / U.exposure, 1e-9)); int i = clamp(int((a + 24.) * 2.), 0, 63), j = clamp(int((b + 24.) * 2.), 0, 63); if (i != j) { atomicAdd(E.bins[i], 0xffffffffu); atomicAdd(E.bins[j], 1u); } }
