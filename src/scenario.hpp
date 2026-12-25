@@ -10,7 +10,15 @@
 
 struct Scenario {
     using Data = std::array<std::array<float, 4>, 16>; // to, co dostaje shader jako S.v[16]; więcej karta nie gwarantuje w stałych wpychanych
-    struct Spot { const char* name; double lat, lon, high, look, pitch, minutes = NAN; }; // high: m nad gruntem; look, pitch: stopnie; minutes: chwila względem zero(), NAN: bez zmiany zegara
+    struct Spot { const char* name; double lat, lon, high, look, pitch, minutes = NAN; const Planet* world = &EARTH; }; // high: m nad gruntem; look, pitch: stopnie; minutes: chwila względem zero(), NAN: bez zmiany zegara
+    // Kamera względem Ziemi, także gdy gracz jest w układzie innego ciała, np. na Księżycu.
+    struct Home {
+        bool away; dvec3 pos; Frame here; const Sky& sky;
+        Home(const Flight& f, const Sky& s) : away(HERE != &EARTH), pos(away ? s.carry(f.pos, *HERE, EARTH) : f.pos), here(f.pos), sky(s) {}
+        bool near() const { return length(pos) < 3e9; } // dalej budowla jest mniejsza od piksela
+        std::array<float, 4> dir(dvec3 v, double w) const { const F3 k = f3(here.local(away ? sky.fromStars(sky.toStars(v, EARTH), *HERE) : v)); return {k.x, k.y, k.z, float(w)}; } // z osi Ziemi do osi kamery
+        std::array<float, 4> centre() const { return dir(pos * -1., away); } // home w stage.glsl
+    };
     const char *id, *name;
     bool on = false;
     Scenario(const char* id, const char* name) : id(id), name(name) {}
@@ -32,6 +40,7 @@ struct Scenario {
 struct Scenarios {
     static std::vector<Scenario*>& all() { static std::vector<Scenario*> v; return v; }
     struct Join { explicit Join(Scenario* s) { all().push_back(s); } };
+    int page = 0; // strona listy miejsc: cyfr jest za mało na wszystkie
     double tempo = 1, before = NAN; Scenario* last = nullptr; // before: zegar sprzed scenariusza
     static constexpr double PACES[] = {1, 2, 5, 10, 30, 60, 120};
 
@@ -51,17 +60,19 @@ struct Scenarios {
         return true;
     }
     static void go(const Scenario& s, const Scenario::Spot& p, Flight& f, Sky& sky) {
-        HERE = &EARTH; if (!std::isnan(p.minutes)) { sky = {s.zero() + p.minutes / 1440, {}, {}}; } f = {}; f.place(EARTH, p.lat, p.lon, p.high);
+        HERE = p.world; if (!std::isnan(p.minutes)) { sky = {s.zero() + p.minutes / 1440, {}, {}}; } f = {}; f.place(*HERE, p.lat, p.lon, p.high);
         const double a = radians(p.look); f.heading = f.heading * std::cos(a) + f.right() * std::sin(a); f.pitch = radians(p.pitch);
     }
     void faster(int way) { int k = 0; while (k + 1 < int(std::size(PACES)) && PACES[k] < tempo) k++; tempo = PACES[std::clamp(k + way, 0, int(std::size(PACES)) - 1)]; }
     // Lista spod klawisza J: najpierw moduły, potem miejsca ostatnio włączonego.
     int rows() const { return int(all().size()); }
+    int perPage() const { return std::max(10 - rows(), 1); }
+    int pages() const { return last ? std::max((int(last->spots().size()) + perPage() - 1) / perPage(), 1) : 1; }
     void list(Uniforms& u, Text& text, int W, int H) const {
         const float px = 26.f * H / 1080; int y = H / 5, n = 1; auto line = [&](const std::string& t, float a) { text.add(u, t, W / 2, y, px, a, 1); y += int(px * 1.45f); };
-        line(all().empty() ? "Brak modułów w katalogu scenariusze/" : "Scenariusze: cyfra włącza i wyłącza, J zamyka", .95f);
+        line(all().empty() ? "Brak modułów w katalogu scenariusze/" : page + 1 < pages() ? "Scenariusze: cyfra włącza i wyłącza, J dalsze miejsca" : "Scenariusze: cyfra włącza i wyłącza, J zamyka", .95f);
         for (auto* s : all()) line(std::to_string(n++) + "   " + s->name + (s->on ? "   (włączony)" : ""), s->on ? .95f : .7f);
-        if (last) for (auto& p : last->spots()) if (n < 11) line(std::to_string(n++ % 10) + "   przenieś: " + p.name, .95f);
+        if (last) { const auto v = last->spots(); for (size_t k = size_t(page * perPage()); k < v.size(); k++) if (const auto& p = v[k]; n < 11) line(std::to_string(n++ % 10) + "   przenieś: " + p.name, .95f); }
     }
     void draw(Renderer& r, const Uniforms& u, const Flight& f, const Sky& sky) const { for (auto* s : all()) if (s->on) { Scenario::Data d{}; const bool seen = s->draw(d, u, f, sky); r.feed(s->id, seen ? d.data()->data() : nullptr); } }
     void say(Uniforms& u, Text& text, const Flight& f, const Sky& sky, int W, int H) const {

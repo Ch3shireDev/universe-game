@@ -3,7 +3,7 @@
 // Pierścień: dwa walce i dwa brzegi, liczone wprost. S.v opisane w modul.hpp.
 #include "stage.glsl"
 float C0 = S.v[0].x, C1 = S.v[0].y, RR = S.v[0].z, HW = S.v[0].w, TILE = S.v[1].z, THICK = S.v[1].w;
-vec3 A = U.axis[2], P0;   // P0: kamera względem osi Ziemi
+vec4 HOME = S.v[4].w > .5 ? S.v[4] : vec4(0, 0, -U.R - U.h, 0); vec3 A = S.v[3].xyz, P0;   // P0: kamera względem osi Ziemi
 
 float height(vec3 d, float t) { return S.v[1].y + dot(d, A) * t; }
 // Najbliższa ściana. face: 0 wewnętrzna (ku Ziemi), 1 zewnętrzna, 2 brzeg.
@@ -31,17 +31,17 @@ vec3 plating(vec2 q, float px, int face, out float light, out float rough) {
     return c;
 }
 void main() {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(p, U.res))) return; vec3 d = ray(vec2(p) + .5); P0 = vec3(0, 0, U.R + U.h) - A * S.v[1].y;
-    vec4 was = imageLoad(hdrI, p); vec3 c = was.rgb; vec2 g = solidAt(p); bool dirty = false;
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(p, U.res))) return; vec3 d = ray(vec2(p) + .5); P0 = -HOME.xyz - A * S.v[1].y; float disc = HOME.w > .5 ? homeHit(HOME, d) : 1e30;
+    vec4 was = imageLoad(hdrI, p); vec3 c = was.rgb; vec2 g = solidAt(p); if (HOME.w > .5) g = disc < g.x ? vec2(disc, 1) : vec2(1e30, 0); bool dirty = false;
     float swing = dot(U.sun, A);   // cień pierścienia na Ziemi: pas, w którym Słońce chowa się za ścianą
     if (abs(swing) < .27) {
-        vec3 P = g.y > .5 ? d * g.x : vec3(0); if (g.y > .5 || U.h < 1.2e5) { float a = 1. - swing * swing, b = dot(P + P0, U.sun) - swing * (S.v[1].y + dot(P, A)); vec3 Q = P + P0 - A * dot(P, A); float cc = dot(Q, Q) - RR * RR, t = (-b + sqrt(max(b * b - a * cc, 0.))) / a, z = S.v[1].y + dot(P, A) + swing * t, soft = t * .00465, dark = (1. - smoothstep(-soft, soft, abs(z) - HW)) * step(cc, 0.); if (dark > 0.) c *= mix(1., g.y > .5 ? .16 : .24, dark), dirty = true; }
+        vec3 P = g.y > .5 ? d * g.x : vec3(0); if (g.y > .5 || U.h < 1.2e5 && HOME.w < .5) { float a = 1. - swing * swing, b = dot(P + P0, U.sun) - swing * (S.v[1].y + dot(P, A)); vec3 Q = P + P0 - A * dot(P, A); float cc = dot(Q, Q) - RR * RR, t = (-b + sqrt(max(b * b - a * cc, 0.))) / a, z = S.v[1].y + dot(P, A) + swing * t, soft = t * .00465, dark = (1. - smoothstep(-soft, soft, abs(z) - HW)) * step(cc, 0.); if (dark > 0.) c *= mix(1., g.y > .5 ? .16 : .24, dark), dirty = true; }
     }
-    int face; float t = ringHit(d, face); float open = t < 1e29 ? openTo(p, t) : 0.; if (dot(d, vec3(0, 0, -1)) > 0. && t > U.h && ( U.h * (U.h + 2. * U.R) < pow((U.R + U.h) * d.z, 2.))) open = 0.;   // Ziemia zasłania drugą stronę
+    int face; float t = ringHit(d, face); float open = t < 1e29 ? openTo(p, t) : 0.; if (disc < t) open = 0.; if (HOME.w < .5 && dot(d, vec3(0, 0, -1)) > 0. && t > U.h && ( U.h * (U.h + 2. * U.R) < pow((U.R + U.h) * d.z, 2.))) open = 0.;   // Ziemia zasłania drugą stronę
     if (open > 0.) {
         float da = dot(d, A), a = 1. - da * da, b = dot(d, P0), z = height(d, t), px = t * 2. * U.ty / float(U.res.y); vec3 r = P0 + (d - A * da) * t, R1 = normalize(r), east = cross(A, normalize(P0)); float turn = atan(dot(r, east), dot(r, normalize(P0))), s = S.v[1].x + turn * RR; float lap = floor(s / TILE); s = s - lap * TILE + TILE * mod(lap + S.v[2].y, 8.);   // 8 kafli różni się od siebie
         vec3 N = face == 0 ? -R1 : face == 1 ? R1 : A * sign(z); float slant = max(abs(dot(N, d)), .04); float fine = px / sqrt(slant); vec2 q = face == 2 ? vec2(s, length(r) - RR) : vec2(s, z); float light, rough; vec3 alb = plating(q, fine, face, light, rough);
-        vec3 P = d * t, sun = sunAt(P); float nl = dot(N, U.sun); vec3 e = normalize(P + vec3(0, 0, U.R + U.h)); float phase = .5 - .5 * dot(e, U.sun), dark = 1. - max(nl, 0.) * sun.g;
+        vec3 P = d * t, sun = sunHome(HOME, P); float nl = dot(N, U.sun); vec3 e = normalize(P - HOME.xyz); float phase = .5 - .5 * dot(e, U.sun), dark = 1. - max(nl, 0.) * sun.g;
         vec3 O = alb / PI * (sun * max(nl, 0.) + (face == 2 ? 0. : .16) * sun * max(-nl, 0.) * vec3(1., .93, .82)); O += alb * vec3(.55, .75, 1.) * .0022 * (1. - phase) * float(face == 0);   // prześwit przez ogniwa, światło odbite od dziennej strony Ziemi
         vec3 h = normalize(U.sun - d); O += sun * pow(max(dot(N, h), 0.), 60.) * .10 * step(0., nl); O += vec3(1., .74, .42) * light * .010 * smoothstep(.2, 1., dark);
         float gap = hash1(ivec3(floor(q.x / (TILE / 8.)), floor(q.y / 125e3), 5)), hole = face == 2 ? 0. : step(.93, gap) * step(190e3, abs(q.y)), frame = max(keep(8e3, fine) < .5 ? .35 : 0., step(min(abs(fract(q.x / 8192.) - .5), abs(fract(q.y / 8192.) - .5)), .06)); float solid = mix(1., frame, hole);   // pola jeszcze bez poszycia: sama krata

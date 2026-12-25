@@ -94,10 +94,10 @@ static int play(Renderer& r, const AirTables& air, Text& text, Display* dpy, int
             if (e.type == ClientMessage && Atom(e.xclient.data.l[0]) == del) run = false;
             else if (e.type == KeyPress) {
                 key[e.xkey.keycode & 255] = true; KeySym s = XLookupKeysym(&e.xkey, 0);
-                if (s == XK_j) { extraShow = extraShow > 0 ? 0 : 15; menuShow = 0; continue; } // opcjonalne scenariusze
+                if (s == XK_j) { if (extraShow > 0 && extra.page + 1 < extra.pages()) extra.page++, extraShow = 15; else extraShow = extraShow > 0 ? 0 : 15, extra.page = 0; menuShow = 0; continue; } // opcjonalne scenariusze
                 if (const int n = s == XK_0 ? 9 : int(s) - XK_1; extraShow > 0 && n >= 0 && n < 10) {
                     const Scenario::Spot* to = nullptr; std::vector<Scenario::Spot> places; if (n < extra.rows()) { Scenario& q = *Scenarios::all()[size_t(n)]; if (!extra.any()) extra.before = sky.days; extra.set(r, q, !q.on); if (q.on) places = q.spots(), to = &places[0]; else if (!extra.any() && !std::isnan(extra.before)) sky = {extra.before, {}, {}}, r.fresh = true; }
-                    else if (extra.last) { places = extra.last->spots(); if (size_t(n - extra.rows()) < places.size()) to = &places[size_t(n - extra.rows())]; }
+                    else if (extra.last) { places = extra.last->spots(); if (const size_t k = size_t(n - extra.rows() + extra.page * extra.perPage()); k < places.size()) to = &places[k]; }
                     if (to) { Scenarios::go(*extra.last, *to, f, sky); extra.tempo = 1; axis = {}; pilot.on = trip.on = false; ride.stop(); ride.hover = HERE->clearance(f.pos) > 3; r.fresh = true; r.weatherDay = -1e9; lastAlt = 1e30; note = to->name; noteShow = 5; extraShow = 0; } else extraShow = 15; continue; }
                 if (extra.any() && (s == XK_comma || s == XK_period)) { extra.faster(s == XK_period ? 1 : -1); continue; }
                 if (bool took = false; extra.any()) { for (auto* q : Scenarios::all()) if (q->on && !took && q->key(s, f, ride, note)) took = true, noteShow = 4, pilot.on = trip.on = false; if (took) continue; }

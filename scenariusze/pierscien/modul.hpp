@@ -9,14 +9,14 @@ struct RingScenario : Scenario {
     double zero() const override { return Sky::at(1'806'684'900).days; } // 2 kwietnia 2027, 16:55 UTC: zmierzch w Warszawie, a krótko po równonocy pierścień wchodzi nocą w cień Ziemi
     std::vector<Spot> spots() const override {
         return {{"Rynek, pierścień po zachodzie Słońca", 52.24995, 21.01215, 1.8, 178, 17, 0}, {"Mazowsze z 3 km", 52.05, 21.0, 3000, 170, 12, -5}, {"Północ: cień Ziemi na pierścieniu", 52.0, 21.2, 15e3, 175, 20, 335},
-                {"Cień pierścienia na Ziemi", -16, -45, 5.2e6, 0, -58, -125}, {"300 km od ściany", 0, 60, 35'490e3, 60, 20, -465}, {"Nad krawędzią, Ziemia w dole", 3.1, 40, 36'100e3, 250, -28, -465}, {"Cały pierścień", 24, 60, 1.3e8, 0, -88, -265}};
+                {"Cień pierścienia na Ziemi", -16, -45, 5.2e6, 0, -58, -125}, {"300 km od ściany", 0, 60, 35'490e3, 60, 20, -465}, {"Nad krawędzią, Ziemia w dole", 3.1, 40, 36'100e3, 250, -28, -465}, {"Cały pierścień", 24, 60, 1.3e8, 0, -88, -265}, {"Pierścień widziany z Księżyca", 66, -75, 40, 115, 10, 0, &MOON}};
     }
     // Wysokość łuku nad południowym horyzontem, w stopniach.
     static double arc(double lat) { const double a = radians(lat), x = RADIUS * std::cos(a) - EARTH.radius, y = RADIUS * std::sin(a); return std::atan2(x, y) * 180 / std::numbers::pi; }
-    bool draw(Data& d, const Uniforms&, const Flight& f, const Sky&) override {
-        if (HERE != &EARTH) return false; const double rho = std::hypot(f.pos.x, f.pos.y), tile = 2 * std::numbers::pi * RADIUS / TILES, s = std::atan2(f.pos.y, f.pos.x) * RADIUS, out = RADIUS + THICK;
+    bool draw(Data& d, const Uniforms&, const Flight& f, const Sky& sky) override {
+        const Home e(f, sky); if (!e.near()) return false; const double rho = std::hypot(e.pos.x, e.pos.y), tile = 2 * std::numbers::pi * RADIUS / TILES, s = std::atan2(e.pos.y, e.pos.x) * RADIUS, out = RADIUS + THICK;
         d[0] = {float((rho - RADIUS) * (rho + RADIUS)), float((rho - out) * (rho + out)), float(RADIUS), float(HALF)};
-        d[1] = {float(s - std::floor(s / tile) * tile), float(f.pos.z), float(tile), float(THICK)}; d[2] = {float(rho), float(std::floor(s / tile)), float(TILES), 0}; return true;
+        d[1] = {float(s - std::floor(s / tile) * tile), float(e.pos.z), float(tile), float(THICK)}; d[2] = {float(rho), float(std::floor(s / tile)), float(TILES), 0}; d[3] = e.dir({0, 0, 1}, 0); d[4] = e.centre(); return true;
     }
     std::vector<std::string> say(const Flight& f, const Sky& sky) override {
         if (HERE != &EARTH) return {}; const double rho = std::hypot(f.pos.x, f.pos.y), gap = RADIUS - rho, lat = std::abs(std::asin(f.up().z)) * 180 / std::numbers::pi, dec = std::asin(sky.sun().z) * 180 / std::numbers::pi;

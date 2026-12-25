@@ -654,7 +654,7 @@ wprost z myszy (XInput2), z ułamkami i lekkim wygładzaniem na ok. 2 klatki. Pr
 
 ## Scenariusze (moduły opcjonalne)
 
-Rzeczy, które nie należą do gry, siedzą w osobnych katalogach `scenariusze/NAZWA` i są domyślnie wyłączone: **winda kosmiczna** z obręczami na pół nieba i jazdą do 100 tys. km, **pierścień** na orbicie geostacjonarnej widoczny z Warszawy i **Księżyc spadający na Ziemię** oglądany z Rynku. Włącza je klawisz `J` albo `--scenario winda`. Skasowanie katalogu usuwa moduł bez zmian w kodzie. Opis, podział na fizykę i zmyślenie oraz przepis na własny moduł: [scenariusze/README.md](scenariusze/README.md).
+Rzeczy, które nie należą do gry, siedzą w osobnych katalogach `scenariusze/NAZWA` i są domyślnie wyłączone: **winda kosmiczna** z obręczami na pół nieba i jazdą do 100 tys. km, **pierścień** na orbicie geostacjonarnej widoczny z Warszawy (jedno i drugie widać też z Księżyca) i **Księżyc spadający na Ziemię** oglądany z Rynku. Włącza je klawisz `J` albo `--scenario winda`. Skasowanie katalogu usuwa moduł bez zmian w kodzie. Opis, podział na fizykę i zmyślenie oraz przepis na własny moduł: [scenariusze/README.md](scenariusze/README.md).
 
 ## Etapy
 

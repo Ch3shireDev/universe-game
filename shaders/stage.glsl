@@ -40,5 +40,10 @@ void put(ivec2 p, vec3 was, vec3 c, float alpha) {
     if ((p.x & 3) == 0 && (p.y & 3) == 0) { float a = log2(max(dot(was, vec3(.2126, .7152, .0722)) / U.exposure, 1e-9)), b = log2(max(dot(c, vec3(.2126, .7152, .0722)) / U.exposure, 1e-9)); int i = clamp(int((a + 24.) * 2.), 0, 63), j = clamp(int((b + 24.) * 2.), 0, 63); if (i != j) { atomicAdd(E.bins[i], 0xffffffffu); atomicAdd(E.bins[j], 1u); } }
     imageStore(hdrI, p, vec4(c, alpha));
 }
+// Moduł stoi przy Ziemi, a kamera bywa w układzie innego ciała (Scenario::Home). home: środek Ziemi względem kamery, w = 1 z obcego układu.
+const float HOME_R = 6371008.8;
+vec3 sunAt(vec3 P);
+vec3 sunHome(vec4 home, vec3 P) { if (home.w < .5) return sunAt(P); vec3 q = P - home.xyz; float m = dot(q, U.sun); if (m > 0.) return vec3(1); float side = length(q - U.sun * m); return vec3(smoothstep(-.0047, .0047, (side - HOME_R) / -m)); }
+float homeHit(vec4 home, vec3 d) { float b = dot(home.xyz, d), side = length(home.xyz - d * b); return b > 0. && side < HOME_R ? b - sqrt(HOME_R * HOME_R - side * side) : 1e30; }   // odległość tarczy Ziemi, której w solidAt nie ma
 // Słońce na wysokości h nad Ziemią; mu: cosinus kąta od pionu w tym miejscu. Poza atmosferą liczy się tylko cień planety.
 vec3 sunAt(vec3 P) { vec3 q = P + vec3(0, 0, U.R + U.h); float r = length(q), mu = dot(q, U.sun) / r, h = r - U.R; if (h < U.top) return sunlight(max(h, 0.), mu); float side = sqrt(max(r * r - (r * mu) * (r * mu), 0.)); return vec3(mu > 0. ? 1. : smoothstep(-.0047, .0047, (side - U.R) / (r * -mu))); }
