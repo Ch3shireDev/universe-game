@@ -2,7 +2,7 @@
 # Hook Stop (.claude/settings.json): gdy kod zmienił się od ostatniego udanego testu, kompiluje i uruchamia --selftest.
 # Kod wyjścia 2 każe Claude'owi poprawić błąd. Druga próba z rzędu tylko ostrzega, żeby nie wpaść w pętlę.
 cd "$(dirname "$0")/.." || exit 0; input=$(cat); ok=build/.selftest-ok
-[ -f "$ok" ] && [ -z "$(find src shaders Makefile -newer "$ok" -type f -print -quit)" ] && exit 0
+[ -f "$ok" ] && [ -z "$(find src shaders scenariusze Makefile -newer "$ok" -type f -print -quit)" ] && exit 0
 stamp=$(mktemp); trap 'rm -f "$stamp"' EXIT   # czas sprzed testu: zmiana zrobiona w jego trakcie też się liczy
 if ! log=$(make -j14 2>&1); then why="Kompilacja nie przechodzi:"; log=$(grep -iE -A3 "error|błąd" <<< "$log" | cut -c1-300 | head -20)
 else

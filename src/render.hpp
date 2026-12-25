@@ -4,6 +4,7 @@
 // Wynik w obrazie RGBA8, kopiowanym do okna albo na dysk.
 #include <fstream>
 #include <future>
+#include <map>
 #include "flight.hpp"
 #include "font.hpp"
 #include "perf.hpp"
@@ -66,7 +67,7 @@ struct Renderer {
     static constexpr uint32_t BIND = 52, TEX = 36; int look = 0; float focus = 10; float jit[2]{}; bool taa = true; VkPipeline calm; static constexpr int AIR_W = 240, AIR_H = 68, AIR_D = 80; Img cells[2], airSum; VkPipeline airLight, airAdd, glowDown[5], glowUp[4], film; float wet = .7f, grime = 1; /* kałuże i brud: grime.glsl */ float mist = 1, airMs = 0, lensMs = 0; Img tex[TEX]; VkSampler clampS, wrapS; // powietrze: 4 tablice, gwiazdy, kolor, odległość, światło i cień terenu; chmury: nowe, odległość, dwie historie, pogoda; obraz przed powiększeniem
 
     void init(bool window, int w, int h, const std::string& root, const AirTables* air, const Terrain& terrain, const std::vector<uint32_t>& cover) {
-        auto bodyWork = std::async(std::launch::async, body::load, root + "/assets/people/ludzie.bin"); auto treeWork = std::async(std::launch::async, growth::build); g.init(window);
+        home = root; auto bodyWork = std::async(std::launch::async, body::load, root + "/assets/people/ludzie.bin"); auto treeWork = std::async(std::launch::async, growth::build); g.init(window);
         VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO}; si.magFilter = si.minFilter = VK_FILTER_LINEAR;
         si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; VKC(vkCreateSampler(g.d, &si, 0, &clampS));
         si.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT; VKC(vkCreateSampler(g.d, &si, 0, &wrapS)); { VkSamplerCreateInfo m = si; m.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR; m.maxLod = 14; VKC(vkCreateSampler(g.d, &m, 0, &globeS)); }
@@ -417,6 +418,17 @@ struct Renderer {
         for (int i = 0; i < 5; i++) if (i) { wr[41 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; wr[41 + i].pBufferInfo = &rb[i]; } if (g.ray) { wr[40].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR; wr[40].pNext = &wa; } else { wr[40].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; wr[40].pBufferInfo = &rb[0]; }
         vkUpdateDescriptorSets(g.d, BIND, wr, 0, 0);
     }
+    // Dodatkowe przebiegi scenariuszy (scenario.hpp): dorysowują się na gotowej klatce przed taa.comp. Bez nich lista jest pusta.
+    struct Extra { VkPipeline pipe = 0; bool on = false; float data[64]{}; }; std::map<std::string, Extra> extras; VkPipelineLayout extraPl = 0; std::string home;
+    bool extra(const std::string& id) { // po wait()
+        std::ifstream f(home + "/build/scenariusz-" + id + ".spv", std::ios::binary); std::vector<char> code{std::istreambuf_iterator<char>(f), {}}; if (code.empty()) { std::fprintf(stderr, "Brak build/scenariusz-%s.spv, uruchom: make\n", id.c_str()); return false; }
+        if (!extraPl) { VkPhysicalDeviceProperties q; vkGetPhysicalDeviceProperties(g.pd, &q); if (q.limits.maxPushConstantsSize < 256) { std::fprintf(stderr, "Karta przyjmuje za mało stałych dla scenariuszy\n"); return false; }
+            const VkPushConstantRange pr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 256}; VkPipelineLayoutCreateInfo pc{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO}; pc.setLayoutCount = 1; pc.pSetLayouts = &dsl; pc.pushConstantRangeCount = 1; pc.pPushConstantRanges = &pr; VKC(vkCreatePipelineLayout(g.d, &pc, 0, &extraPl)); }
+        VkShaderModuleCreateInfo mc{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; mc.codeSize = code.size(); mc.pCode = reinterpret_cast<uint32_t*>(code.data()); VkShaderModule m; VKC(vkCreateShaderModule(g.d, &mc, 0, &m));
+        VkComputePipelineCreateInfo cc{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO}; cc.layout = extraPl; cc.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_COMPUTE_BIT, m, "main", 0}; Extra e; VKC(vkCreateComputePipelines(g.d, 0, 1, &cc, 0, &e.pipe)); vkDestroyShaderModule(g.d, m, 0); extras[id] = e; return true;
+    }
+    void drop(const std::string& id) { if (auto e = extras.find(id); e != extras.end()) { vkDeviceWaitIdle(g.d); vkDestroyPipeline(g.d, e->second.pipe, 0); extras.erase(e); } }
+    void feed(const std::string& id, const float* data) { Extra& e = extras[id]; e.on = data; if (data) std::memcpy(e.data, data, sizeof e.data); }
     const AirTables* marsTables = nullptr; // ustaw przed init()
     // Dane czyta GPU, więc wolno je ruszać dopiero po wait().
     void upload(Uniforms u, const Text& t, const std::vector<Patch>& p) {
@@ -450,7 +462,7 @@ struct Renderer {
         vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, qp, 7);
         if (rays.on) { rays.record(g, cb, [&] { if (treesNow) { vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, rayTrees); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &ds, 0, 0); vkCmdDispatch(cb, Rays::TREES / 64, 1, 1); } else vkCmdFillBuffer(cb, rays.list.b, Rays::FIXED * 64, Rays::TREES * 64, 0); }); for (auto p : rayPass) run(p, (rw + 1) / 2, (rh + 1) / 2); }
         vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, qp, 9);
-        run(pipe, rw, rh);
+        run(pipe, rw, rh); for (auto& [id, e] : extras) if (e.on) { vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, e.pipe); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, extraPl, 0, 1, &ds, 0, 0); vkCmdPushConstants(cb, extraPl, VK_SHADER_STAGE_COMPUTE_BIT, 0, 256, e.data); vkCmdDispatch(cb, uint32_t(rw + 7) / 8, uint32_t(rh + 7) / 8, 1); Gpu::sync(cb); }
         vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, qp, 8);
         run(calm, W, H);
         auto part = [](int n, int k) { return (n + (2 << k) - 1) >> (k + 1); };

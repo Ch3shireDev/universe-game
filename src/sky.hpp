@@ -40,7 +40,9 @@ struct Sky {
         double l = 0, r = 0, b = 0; for (auto& a : A) { const double x = a.d * D + a.m * M + a.p * P + a.f * F, k = a.m ? E : 1; l += a.l * k * std::sin(x); r += a.r * k * std::cos(x); } for (auto& a : C) b += a.b * (a.m ? E : 1) * std::sin(a.d * D + a.m * M + a.p * P + a.f * F);
         lon = W + radians(l * 1e-6); lat = radians(b * 1e-6); dist = 385'000'560 + r;
     }
-    dvec3 moonStars() const { double l, b, r; moonOrbit(days, l, b, r); return tilt(l, b, slope()) * r; } // od środka Ziemi, m
+    static inline bool (*moonPath)(double days, dvec3& at) = nullptr; // scenariusz może podmienić tor Księżyca; false: zwykła orbita
+    dvec3 moonStars() const { if (dvec3 p; moonPath && moonPath(days, p)) return p; return moonOrbitStars(); }
+    dvec3 moonOrbitStars() const { double l, b, r; moonOrbit(days, l, b, r); return tilt(l, b, slope()) * r; } // od środka Ziemi, m
     dvec3 sunStars() const { const double g = radians(357.528 + .9856003 * days), l = radians(280.460 + .9856474 * days) + radians(1.915) * std::sin(g) + radians(.020) * std::sin(2 * g); return tilt(l, 0, slope()) * (149'597'870'700. * (1.00014 - .01671 * std::cos(g) - .00014 * std::cos(2 * g))); }
     // Osie Księżyca (x: ku środkowi tarczy, z: biegun północny) w układzie nieba: wzory IAU 2009 z libracją, przeniesione z epoki 2000 na bieżącą.
     void moonAxes(dvec3 (&ax)[3]) const {

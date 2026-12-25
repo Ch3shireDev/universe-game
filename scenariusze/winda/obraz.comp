@@ -1,0 +1,72 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Winda: z bliska marsz po polu odległości, z daleka cienka kreska o właściwej jasności. Osie lokalne: wschód, północ i góra przy linie, początek w kamerze.
+#include "stage.glsl"
+vec3 X = S.v[0].xyz, Y = S.v[1].xyz, Z = S.v[2].xyz; vec2 at = vec2(S.v[0].w, S.v[1].w);   // at: kamera względem osi liny
+float H = S.v[2].w, HM = S.v[3].x, BASE = S.v[4].x, GEO = S.v[4].y, TOP = S.v[4].z;
+const float SIDE = 15.; int what;   // what: 1 lina, 2 rama, 3 wagon, 4 betonowa baza, 5 wieża, 6 stacja, 7 ogniwa, 8 skała, 9 kabina gracza
+float box3(vec3 p, vec3 b) { p = abs(p) - b; return length(max(p, 0.)) + min(max(p.x, max(p.y, p.z)), 0.); }
+float tube(vec2 p, vec2 b) { p = abs(p) - b; return length(max(p, 0.)) + min(max(p.x, p.y), 0.); }
+float ribbon() { return .7 + 1.6 * smoothstep(0., 4e7, H); }   // lina jest najgrubsza tam, gdzie dźwiga najwięcej
+// Ogólny kształt całości w danym miejscu; kto jest daleko, nie liczy się wcale. p: x, y od osi liny, z od wysokości kamery.
+void pick(inout float d, float e, int k) { if (e < d) { d = e; what = k; } }
+float map(vec3 p) {
+    float d = 1e9; what = 1; float zb = p.z - BASE; vec2 q = abs(p.xy);
+    if (zb > 0. && p.z < TOP) {
+        pick(d, tube(q - SIDE, vec2(ribbon(), .16)), 1); float m = abs(fract((p.z + HM) / 128.) - .5) * 128.;   // rama co 128 m
+        pick(d, max(abs(max(q.x, q.y) - SIDE) - .35, abs(64. - m) - .8), 2);
+        for (int k = 0; k < 2; k++) { float c = S.v[3][1 + k], gap = S.v[3].w, z = p.z - c; z -= gap * round(z / gap); vec3 w = vec3(p.x - (k == 0 ? 7.2 : -7.2), p.y, z); pick(d, box3(w, vec3(3.6, 5.2, 13.)) - 1.6, 3); }
+    }
+    if (zb < 1500.) {   // baza: pływająca wyspa z tarasami i wieża, z której wychodzi lina
+        float r = length(p.xy), wall = zb < 34. ? 430. : zb < 62. ? 300. : zb < 84. ? 170. : 0.; float e = max(r - 430., abs(zb - 6.) - 28.); e = min(e, max(r - 300., abs(zb - 40.) - 22.)); e = min(e, max(r - 170., abs(zb - 60.) - 24.)); pick(d, e, 4);
+        float a = atan(p.y, p.x), leg = 50. + 92. * exp(-max(zb, 0.) / 150.), ring = abs(r - leg) - 5., rib = abs(fract(a * 6. / 6.2832) - .5) * 6.2832 / 6. * r; e = max(max(ring, zb - 640.), min(rib - 5., abs(fract(zb / 80.) - .5) * 80. - 4.)) * .7; pick(d, e, 5);
+        pick(d, max(max(r - 74., 42. - r), abs(zb - 640.) - 14.), 5);
+        vec2 c = p.xy; float turn = floor(a * 8. / 6.2832 + .5) * 6.2832 / 8.; c = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * c; pick(d, length(vec3(c.x - 235., c.y, (zb - 62.) * 1.3)) - 40., 4); pick(d, box3(vec3(c.x - 372., c.y, zb - 48.), vec3(26., 16., 16. + 14. * hash1(ivec3(int(turn * 10.), 3, 1)))), 5);
+    }
+    float zg = p.z - GEO; if (abs(zg) < 9e3) {
+        float r = length(p.xy); pick(d, max(max(r - 120., 46. - r), abs(zg) - 620.), 6); for (int k = -1; k < 2; k += 2) { vec2 t = vec2(r - 1500., zg - 330. * float(k)); pick(d, length(t) - 95., 6); }
+        float a = atan(p.y, p.x), n = round(a * 6. / 6.2832) * 6.2832 / 6.; vec2 c = mat2(cos(n), -sin(n), sin(n), cos(n)) * p.xy; pick(d, max(tube(vec2(c.y, abs(zg) - 330.), vec2(16.)), max(100. - c.x, c.x - 1500.)), 6);
+        pick(d, max(abs(abs(p.y) - 0.) - 7., max(abs(abs(p.x) - 4300.) - 2500., abs(abs(zg) - 420.) - 330.)), 7); pick(d, max(tube(vec2(p.y, zg), vec2(20.)), abs(p.x) - 6800.), 6);
+    }
+    float zt = p.z - TOP; if (abs(zt) < 1.2e4) { vec3 r = vec3(p.xy, zt - 1900.); float l = length(r / vec3(1.25, 1., .92)); pick(d, l - 2000. - 420. * (fbm3(r / 900. + 5., 4) - .5) - 60. * abs(value3(r / 210.) - .5), 8); pick(d, max(max(length(p.xy) - 90., 46. - length(p.xy)), abs(zt + 330.) - 420.), 6); }
+    if (S.v[4].w < 1e29) { vec3 c = vec3(p.x, p.y + 23.5, p.z - S.v[4].w); pick(d, max(box3(c + vec3(0, 0, 3.4), vec3(4.2, 3.0, .12)), -1e9), 9); pick(d, max(box3(c - vec3(0, 3.0, 0), vec3(4.2, .2, 4.)), -box3(c - vec3(0, 3., .4), vec3(3.4, 1., 2.2))), 9); }
+    return d;
+}
+float march(vec3 o, vec3 d, float t, float end, int n, float px) { for (int i = 0; i < n && t < end; i++) { float e = map(o + d * t); if (e < max(.004, px * t * .5)) return t; t += e; } return -1.; }
+// Odcinek promienia w walcu wokół osi, w którym cokolwiek stoi.
+bool span(vec3 o, vec3 d, float r, float z0, float z1, out vec2 t) { float a = dot(d.xy, d.xy), b = dot(o.xy, d.xy), c = dot(o.xy, o.xy) - r * r, q = b * b - a * c; t = vec2(0); if (q < 0.) return false; if (a < 1e-10) { if (c > 0.) return false; t = vec2(0, 1e9); } else { q = sqrt(q); t = vec2(-b - q, -b + q) / a; } float u = (z0 - o.z) / d.z, v = (z1 - o.z) / d.z; t = vec2(max(max(t.x, min(u, v)), 0.), min(t.y, max(u, v))); return t.y > t.x; }
+vec3 surface(int k, vec3 p, vec3 n, float px, out float glow) {
+    glow = 0.; float zb = p.z - BASE; vec2 q = abs(n.z) > .7 ? p.xy : vec2(abs(n.x) > abs(n.y) ? p.y : p.x, p.z + HM); if (k == 4 || k == 5) q.y = abs(n.z) > .7 ? p.y : zb;
+    float size = k == 6 ? 64. : k == 7 ? 128. : k == 4 ? 32. : 8., tone = 1.; for (int i = 0; i < 4; i++) { float f = 1. - smoothstep(.18, .5, px / size); vec2 g = q / size; tone *= 1. + .22 * (hash1(ivec3(floor(g), i + k * 8)) - .5) * f; vec2 e = min(fract(g), 1. - fract(g)) * size; tone *= 1. - .35 * f * (1. - smoothstep(size * .012, size * .012 + px, min(e.x, e.y))); size *= .25; }
+    if (k == 1) return vec3(.05, .052, .058); if (k == 8) { float a = fbm3(p / 160., 5); return vec3(.115, .105, .095) * (.6 + .9 * a); }
+    if (k == 7) return vec3(.045, .060, .115) * tone; vec3 c = k == 3 ? vec3(.66, .64, .60) : k == 9 ? vec3(.30, .31, .32) : k == 4 ? vec3(.40, .385, .36) : k == 2 ? vec3(.48, .22, .08) : vec3(.55, .56, .57);
+    if (abs(n.z) < .6 && (k == 3 || k == 4 || k == 6)) { float w = k == 6 ? 9. : k == 4 ? 5. : 2.6; vec2 g = q / vec2(w * 1.6, w), f = abs(fract(g) - .5); float pane = step(max(f.x, f.y), .32) * (1. - smoothstep(.2, .7, px / w)) + .4 * smoothstep(.2, .7, px / w); float on = step(k == 3 ? .2 : .45, hash1(ivec3(floor(g), 50 + k))); on = mix(on, .5, smoothstep(.2, .7, px / w)); c = mix(c, vec3(.05, .06, .07), pane * .8); glow = pane * on; }
+    if (k == 4 && abs(n.z) > .7) { float r = length(p.xy); c *= .8 + .2 * smoothstep(2., 3., abs(mod(r, 60.) - 30.)); }
+    if (k == 3) c = mix(c, vec3(.55, .12, .05), step(abs(fract((p.z + HM) / 26.) - .5), .04)); return c * tone;
+}
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(p, U.res))) return; vec3 w = ray(vec2(p) + .5), d = vec3(dot(w, X), dot(w, Y), dot(w, Z)), o = vec3(at, 0.); vec4 was = imageLoad(hdrI, p); vec3 c = was.rgb; float px = 2. * U.ty / float(U.res.y), have = solidAt(p).x; bool dirty = false;
+    // Daleka kreska: ile piksela zajmuje lina.
+    float flat2 = length(d.xy), side = abs(o.x * d.y - o.y * d.x) / max(flat2, 1e-6), t = -dot(o.xy, d.xy) / max(flat2 * flat2, 1e-9), z = d.z * t;
+    if (flat2 > 1e-5 && t > 900. && z > BASE && z < TOP) {
+        float foot = px * t, wide = SIDE + 2., cov = clamp((wide + foot * .5 - side) / foot, 0., 1.) * min(1., 2. * wide / foot); cov *= .42 + .58 * smoothstep(2e4, 2e5, t);   // z daleka lina jest trochę wyraźniejsza, niż wynika z rozmiaru
+        cov = max(cov, smoothstep(.75, .25, side / foot) * .30 * (1. - smoothstep(1e6, 3e7, t))); cov *= smoothstep(900., 1500., t); float open = openTo(p, t);
+        if (cov * open > .002) { vec3 P = w * t, sun = sunAt(P), n = normalize(vec3(-d.xy, 0.)); float nl = max(dot(X * n.x + Y * n.y, U.sun), 0.), T1; float up = max(U.h + P.z, 0.); vec3 O = vec3(.30, .30, .31) / PI * (sun * (nl * .8 + .2) + skylight(up, U.sun.z));
+            for (int k = 0; k < 2; k++) { float gap = S.v[3].w, e = z - S.v[3][1 + k]; e = abs(e - gap * round(e / gap)); O += vec3(1., .80, .50) * .22 * smoothstep(max(14., foot * 1.2), max(8., foot * .4), e) * (.25 + 2. * nightLamps(dot(sun, vec3(.333)))) * min(1., 3000. / foot); }
+            vec3 v = finish(through(p, w, t, O, T1)); c = mix(c, v, cov * open); dirty = true; }
+    }
+    vec2 s, best = vec2(1e30, -1); float far = 1e30; vec2 g;
+    if (span(o, d, 40., BASE, TOP, g)) best = vec2(g.x, min(g.y, g.x + 4e3));
+    float hit = best.y > 0. ? march(o, d, best.x, min(best.y, have), 110, px) : -1.; int kind = what;
+    for (int k = 0; k < 3; k++) { float r = k == 0 ? 445. : k == 1 ? 6900. : 3000., z0 = k == 0 ? BASE - 30. : k == 1 ? GEO - 1000. : TOP - 900., z1 = k == 0 ? BASE + 700. : k == 1 ? GEO + 1000. : TOP + 4700.; if (z1 < -3e5 || z0 > 3e5) continue;
+        if (span(o, d, r, z0, z1, s)) { float h = march(o, d, s.x, min(s.y, have), 120, px); if (h > 0. && (hit < 0. || h < hit)) hit = h, kind = what; } }
+    if (hit > 0. && hit < have) {
+        vec3 q = o + d * hit; float e = max(.01, px * hit * .7); map(q); kind = what; vec3 n = vec3(0); for (int i = 0; i < 4; i++) { vec3 k = vec3(((i + 3) >> 1) & 1, (i >> 1) & 1, i & 1) * 2. - 1.; n += k * map(q + k * e); } n = normalize(n); if (dot(n, d) > 0.) n = -n;
+        vec3 l = vec3(dot(U.sun, X), dot(U.sun, Y), dot(U.sun, Z)), P = w * hit, sun = sunAt(P); float nl = max(dot(n, l), 0.), lit = 1.; if (nl > 0. && dot(sun, vec3(1.)) > 0.) { float t2 = e * 3. + .05; for (int i = 0; i < 28 && t2 < 3000.; i++) { float k = map(q + n * e * 2. + l * t2); if (k < .003 + e * .1) { lit = 0.; break; } lit = min(lit, 40. * k / t2); t2 += max(k, e); } }
+        float glow; vec3 alb = surface(kind, q, n, px * hit, glow); float up = max(U.h + P.z, 0.), night = nightLamps(dot(sun, vec3(.333)) * max(U.sun.z, 0.)); vec3 sky = skylight(up, U.sun.z); float space = smoothstep(2e4, 1e5, up);
+        vec3 O = alb / PI * (sun * nl * lit + sky * (.55 + .45 * n.z) + sun * max(U.sun.z, 0.) * .10 * max(-n.z * .5 + .5, 0.) * mix(1., .25, space)) + alb * vec3(.6, .8, 1.) * .012 * space * max(-n.z, .15);
+        vec3 h2 = normalize(l - d); O += sun * lit * pow(max(dot(n, h2), 0.), kind == 7 ? 180. : 40.) * (kind == 7 ? .5 : kind == 8 || kind == 4 ? 0. : .06); O += vec3(1., .78, .50) * glow * mix(.010, .05, night) * (.6 + .4 * space); O += vec3(1., .72, .42) * alb * night * .010 * float(kind == 4 || kind == 5) * exp(-max(q.z - BASE, 0.) / 300.);
+        float T1, foot = px * hit, thin = kind == 1 || kind == 2 ? 1. - smoothstep(900., 1500., hit) : 1.; vec3 v = finish(through(p, w, hit, O, T1)); c = mix(c, v, thin * openTo(p, hit)); dirty = true;
+    }
+    if (dirty) put(p, was.rgb, c, was.a);
+}

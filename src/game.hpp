@@ -6,6 +6,7 @@
 #include "mouse.hpp"
 #include "offscreen.hpp"
 #include "perf.hpp"
+#include "scenario.hpp"
 #include "track.hpp"
 
 static int play(Renderer& r, const AirTables& air, Text& text, Display* dpy, int scr, bool full, const Options& o, const std::string& root) {
@@ -52,6 +53,7 @@ static int play(Renderer& r, const AirTables& air, Text& text, Display* dpy, int
     Crowd crowd, passers; for (auto& c : cities) if (!c.clear.empty() && o.people) crowd.density = o.crowd, crowd.start(c);
     PatchPicker picker; Flight f; f.visit(PLACEHOLDERS[0]); Ride ride; Pilot pilot; Voyage trip; Conditions conditions; conditions.forceRain = o.rain; conditions.forceWind = o.gust; double thump = 0; bool heavy = true, loud = true; Sound sound; double heavyShow = 0, loudShow = 0, noteShow = 0; std::string note; double lastAlt = (*HERE).altitude(f.pos), lastMach = 0; Sky sky = Sky::at(Sky::START);
     if (demo == 0 && o.replay.empty()) { const std::time_t today = std::time(nullptr); sky = Sky::at(today - today % 86400 + 41400); } // dzisiejsza data, ale południe: pora roku ma być prawdziwa, a po ciemku nic nie widać. Klawisz N daje prawdziwą godzinę
+    Scenarios extra; double extraShow = 0; if (!o.scenario.empty()) { if (!extra.open(r, o.scenario)) return 1; if (demo == 0 && o.replay.empty() && extra.last) { extra.before = sky.days; Scenarios::go(*extra.last, extra.last->spots()[0], f, sky); ride.hover = HERE->clearance(f.pos) > 3; } }
     Mouse mouse; if (!mouse.init(dpy)) std::fprintf(stderr, "Brak XInput2, rozglądanie się nie zadziała\n");
     bool key[256]{}, grabbed = false, run = true, showFps = true;
     auto down = [&](KeySym s) { return key[XKeysymToKeycode(dpy, s) & 255]; };
@@ -92,7 +94,14 @@ static int play(Renderer& r, const AirTables& air, Text& text, Display* dpy, int
             if (e.type == ClientMessage && Atom(e.xclient.data.l[0]) == del) run = false;
             else if (e.type == KeyPress) {
                 key[e.xkey.keycode & 255] = true; KeySym s = XLookupKeysym(&e.xkey, 0);
-                if (s == XK_Tab) { // lista miejsc: pierwszy raz dla świata, na którym jesteś, potem kolejne światy
+                if (s == XK_j) { extraShow = extraShow > 0 ? 0 : 15; menuShow = 0; continue; } // opcjonalne scenariusze
+                if (const int n = s == XK_0 ? 9 : int(s) - XK_1; extraShow > 0 && n >= 0 && n < 10) {
+                    const Scenario::Spot* to = nullptr; std::vector<Scenario::Spot> places; if (n < extra.rows()) { Scenario& q = *Scenarios::all()[size_t(n)]; if (!extra.any()) extra.before = sky.days; extra.set(r, q, !q.on); if (q.on) places = q.spots(), to = &places[0]; else if (!extra.any() && !std::isnan(extra.before)) sky = {extra.before, {}, {}}, r.fresh = true; }
+                    else if (extra.last) { places = extra.last->spots(); if (size_t(n - extra.rows()) < places.size()) to = &places[size_t(n - extra.rows())]; }
+                    if (to) { Scenarios::go(*extra.last, *to, f, sky); extra.tempo = 1; axis = {}; pilot.on = trip.on = false; ride.stop(); ride.hover = HERE->clearance(f.pos) > 3; r.fresh = true; r.weatherDay = -1e9; lastAlt = 1e30; note = to->name; noteShow = 5; extraShow = 0; } else extraShow = 15; continue; }
+                if (extra.any() && (s == XK_comma || s == XK_period)) { extra.faster(s == XK_period ? 1 : -1); continue; }
+                if (bool took = false; extra.any()) { for (auto* q : Scenarios::all()) if (q->on && !took && q->key(s, f, ride, note)) took = true, noteShow = 4, pilot.on = trip.on = false; if (took) continue; }
+                if (s == XK_Tab) { extraShow = 0; // lista miejsc: pierwszy raz dla świata, na którym jesteś, potem kolejne światy
                     if (menuShow <= 0) menu = HERE; else do menu = WORLDS[size_t(menu->id + 1) % std::size(WORLDS)]; while (!menu->open()); menuShow = 12; continue; }
                 const bool chase = menuShow > 0 && menu == &MARS && s == XK_0 && MARS.terrain; if (chase && !MarsWeather(sky.days).lookout(sky, HERE == &MARS ? f.up() : dvec3{}, DUST_SPOT)) { note = "Na Marsie jest teraz spokojnie, żadnej burzy"; noteShow = 4; continue; }
                 if (const int spot = chase ? 0 : menuShow > 0 && s == XK_0 ? spotOf(*menu, 9) : menuShow > 0 && s >= XK_1 && s <= XK_9 ? spotOf(*menu, int(s - XK_1)) : s >= XK_1 && s <= XK_9 ? int(s - XK_1) : s >= XK_F5 && s <= XK_F9 ? int(s - XK_F5) + 11 : -1; spot >= 0 && (chase || PLACEHOLDERS[spot].planet == &EARTH || PLACEHOLDERS[spot].planet->open())) { // F5-F9: Mars 
@@ -146,16 +155,17 @@ static int play(Renderer& r, const AirTables& air, Text& text, Display* dpy, int
         if (length(axis) < 1e-4) axis = {};
         in.forward = axis.x; in.right = axis.y; in.up = axis.z;
         const Sky earlier = sky; const double hurry = double(down(XK_bracketright)) - down(XK_bracketleft); const bool film = HERE == &JUPITER && hurry != 0 && JUPITER.altitude(f.pos) < 2.5 * JUPITER.radius, lit = sunHeight(f, sky) > 25; // nad Jowiszem: najpierw do dnia, potem klatka na obrót
-        if (film && lit) { sky.jump(hurry * .5 * dt); sky.days += dt / 86400; note = "Film poklatkowy: jedna klatka na obrót planety, sekunda to pół doby"; noteShow = 1; } else sky.advance(dt / 86400 * (1 + 3600 * hurry), f.pos); // przytrzymanie: godzina na sekundę
-        if (track.empty() && (demo == 0 || o.pilot) && !pilot.on && !film) Drift(f.pos, earlier, sky).carry(f, &ride.vel, !trip.on); else f.free = 0;
-        dvec3 before = f.pos;
+        if (film && lit) { sky.jump(hurry * .5 * dt); sky.days += dt / 86400; note = "Film poklatkowy: jedna klatka na obrót planety, sekunda to pół doby"; noteShow = 1; } else sky.advance(dt / 86400 * (extra.tempo + 3600 * hurry), f.pos); // przytrzymanie: godzina na sekundę
+        bool led = false; if (extra.any()) for (auto* q : Scenarios::all()) if (q->on && !led) led = q->drive(f, ride, in, dt * (down(XK_Shift_L) ? 4 : 1) * extra.tempo); // moduł prowadzi statek, np. kabina windy
+        if (track.empty() && (demo == 0 || o.pilot) && !pilot.on && !film && !led) Drift(f.pos, earlier, sky).carry(f, &ride.vel, !trip.on); else f.free = 0;
+        dvec3 before = led ? f.pos - ride.vel * dt : f.pos;
         if ((pilot.on || trip.on) && (!heavy || length(want) > 0)) { if (trip.on) ride.hover = HERE->clearance(f.pos) < 1e6; pilot.on = trip.on = false; note = "Autopilot wyłączony, lecisz sam"; noteShow = 3; }
         ride.beyond = 1e30; for (const Planet* p : WORLDS) if (p != HERE) ride.beyond = std::min(ride.beyond, std::max(length(f.pos - sky.other(*HERE, *p)) - p->radius, 0.));
-        if (trip.on) { f.boost = 1; if (trip.step(f, ride, sky, in, dt, demo > 0 ? trip.total / demo : down(XK_Shift_L) ? 4 : 1)) { before = f.pos - ride.vel * dt; lastAlt = 1e30; } if (!trip.on) { ride.hover = !ride.grounded; note = trip.name; noteShow = 5; } }
+        if (led) f.boost = 1; else if (trip.on) { f.boost = 1; if (trip.step(f, ride, sky, in, dt, demo > 0 ? trip.total / demo : down(XK_Shift_L) ? 4 : 1)) { before = f.pos - ride.vel * dt; lastAlt = 1e30; } if (!trip.on) { ride.hover = !ride.grounded; note = trip.name; noteShow = 5; } }
         else if (pilot.on) { f.boost = 1; pilot.step(f, ride, (*HERE), in, dt, demo > 0 ? pilot.total / demo : down(XK_Shift_L) ? 4 : 1); if (!pilot.on) { ride.hover = !ride.grounded; note = std::string(pilot.name) + (ride.hover ? ". Zawis trzyma Cię w miejscu, F go puszcza" : ""); noteShow = 5; } }
         else if (heavy) { f.boost = 1; ride.step(f, (*HERE), in, dt, wheel, down(XK_Shift_L)); }
         else { pace *= std::pow(wheel * (down(XK_Shift_L) ? 4 : 1) / pace, 1 - std::exp(-dt * 9)); f.boost = pace; f.step((*HERE), in, dt); f.boost = wheel; } // Shift i kółko rozpędzają płynnie
-        if (!trip.on && track.empty() && (demo == 0 || o.pilot) && settle(f, &ride.vel, sky)) { before = f.pos - ride.vel * dt; lastAlt = 1e30; note = HERE->id ? std::string("Teraz przyciąga Cię ") + HERE->name : "Wracasz pod władzę Ziemi"; noteShow = 5; }
+        if (!trip.on && track.empty() && (demo == 0 || o.pilot) && !(extra.any() && HERE == &EARTH && Scenarios::anchored(sky)) && settle(f, &ride.vel, sky)) { before = f.pos - ride.vel * dt; lastAlt = 1e30; note = HERE->id ? std::string("Teraz przyciąga Cię ") + HERE->name : "Wracasz pod władzę Ziemi"; noteShow = 5; }
         double speed = dt > 0 ? length(f.pos - before) / dt : 0;
         {   // porównania z wysokością i dźwięk
             const double alt = (*HERE).altitude(f.pos); if (lastAlt < 1e29 && track.empty() && demo == 0 && HERE == &EARTH) for (auto& m : MILESTONES) if (lastAlt < m.h && alt >= m.h) { note = m.text; noteShow = 5; } lastAlt = alt;
@@ -180,13 +190,14 @@ static int play(Renderer& r, const AirTables& air, Text& text, Display* dpy, int
             if (f.free > 0) eye.turn(calm * .005 * drift(.9, 2), calm * .0045 * drift(1.3, 0)); else { eye.pitch = std::clamp(f.pitch + calm * .0045 * drift(1.3, 0) + walk * .006 * std::sin(step * 2), -Flight::MAX_PITCH, Flight::MAX_PITCH); const double side = calm * .005 * drift(.9, 2) + walk * .005 * std::sin(step);
             eye.heading = f.heading * std::cos(side) + cross(f.heading, f.up()) * std::sin(side); } eye.roll += calm * .008 * drift(.7, 5) + walk * .010 * std::sin(step + .6) + lean; eye.pos = f.pos + f.up() * (walk * .035 * (1 + std::cos(step * 2)));
         }
-        const bool felt = heavy && r.look != 3 && track.empty() && (demo == 0 || o.pilot); const double stretch = felt ? feelRide(eye, ride, t) : 1; if (felt && thump > .001) { eye.pitch = std::clamp(eye.pitch - thump * .16 * (1 + .5 * std::sin(t * 41)), -Flight::MAX_PITCH, Flight::MAX_PITCH); eye.roll += thump * .05 * std::sin(t * 37); }
+        const bool felt = heavy && r.look != 3 && track.empty() && (demo == 0 || o.pilot); const double stretch = felt ? feelRide(eye, ride, t) : 1; if (extra.any()) for (auto* q : Scenarios::all()) if (q->on) q->shake(eye, sky, t); if (felt && thump > .001) { eye.pitch = std::clamp(eye.pitch - thump * .16 * (1 + .5 * std::sin(t * 41)), -Flight::MAX_PITCH, Flight::MAX_PITCH); eye.roll += thump * .05 * std::sin(t * 37); }
         Uniforms u = makeView((*HERE), HERE->id == 2 ? r.marsTables : &air, sky, eye, r.W, r.H, r.look, stretch); r.wetness = conditions.apply(u, r.climate, r.coverNow, *HERE, f, sky, dt > 0 ? (f.pos - before) * (1 / dt) : dvec3{}, dt); moodOf(conditions); conditions.jove(u, *HERE, f, dt > 0 ? (f.pos - before) * (1 / dt) : dvec3{}, r.dustNow, dt); sound.crush = float(conditions.crush * hush(f)); sound.snaps = conditions.cracks; if (conditions.thunder > 0) { sound.roll = float(conditions.thunder); sound.rolls++; } conditions.visor(u, *HERE, f, dt > 0 ? (f.pos - before) * (1 / dt) : dvec3{}, stormAt(f, sky, r.dustNow), dt); if (HERE->id == 2 && r.dustNow >= 0) u.dust[1] = r.dustNow; if (felt) addRush(u, eye, ride);
         text.begin(); if ((menuShow -= dt) > 0) { // rysowana pierwsza, bo miejsc na napisy jest ograniczona liczba
-            showPlaces(u, text, *menu, r.W, r.H); }
-        if (labels && menuShow <= 0) addLabels(u, text, (*HERE), eye, r.W, r.H); addCredit(u, text, f, r.W, r.H);
+            showPlaces(u, text, *menu, r.W, r.H); } else if ((extraShow -= dt) > 0) extra.list(u, text, r.W, r.H);
+        if (labels && menuShow <= 0 && extraShow <= 0) addLabels(u, text, (*HERE), eye, r.W, r.H); addCredit(u, text, f, r.W, r.H);
         if ((markShow -= dt) > 0) text.add(u, "Zaznaczone. Opisz Claude'owi, co tu było nie tak", r.W / 2, r.H / 4, 28.f * r.H / 1080, .95f, 1);
         float mean = FrameStats::mean(stats.ft);
+        if (labels && extraShow <= 0 && menuShow <= 0) extra.say(u, text, f, sky, r.W, r.H);
         if (labels) { Flight shown = f; shown.boost = wheel;
             if (trip.on) { const double left = trip.total - trip.t; text.add(u, std::string("Kurs: ") + trip.name + "   zostało " + (left > 90 ? fmt("%.0f min", std::ceil(left / 60)) : fmt("%.0f s", left)) + "   Shift przyspiesza, WASD przerywa", r.W / 2, r.H / 12, 24.f * r.H / 1080, .95f, 1); }
             else if (pilot.on) { const double left = pilot.total - pilot.t; text.add(u, std::string("Autopilot: ") + pilot.name + "   zostało " + (left > 90 ? fmt("%.0f min", std::ceil(left / 60)) : fmt("%.0f s", left)) + "   Shift przyspiesza, WASD przerywa", r.W / 2, r.H / 12, 24.f * r.H / 1080, .95f, 1); }
@@ -201,12 +212,12 @@ static int play(Renderer& r, const AirTables& air, Text& text, Display* dpy, int
         if ((lookShow -= dt) > 0) text.add(u, std::string("Obiektyw: ") + LOOKS[r.look].name, r.W / 2, r.H / 6, 28.f * r.H / 1080, .95f, 1);
         if ((hint -= dt) > 0 || (!grabbed && demo == 0))
             { const float px = 24.f * r.H / 1080; text.add(u, grabbed ? "WASD lot   Spacja start   Shift dopalacz   F zawis   kółko: przepustnica   G szybki podgląd   V dźwięk   1–5 autopilot   6–9 Księżyc   F5–F9 Mars" : "Kliknij, żeby się rozglądać   Esc kończy", r.W / 2, r.H - r.H / 8, px, .95f, 1);
-              if (grabbed) text.add(u, "Tab lista miejsc   [ ] czas   N teraz   C chmury   M mgła   K obiektyw   H napisy   T drzewa   B budynki   L ludzie   P zaznacz błąd   - = czułość myszy   Esc oddaje mysz", r.W / 2, r.H - r.H / 8 + int(px * 1.5f), px, .95f, 1); }
+              if (grabbed) text.add(u, "Tab lista miejsc   [ ] czas   J scenariusze   N teraz   C chmury   M mgła   K obiektyw   H napisy   T drzewa   B budynki   L ludzie   P zaznacz błąd   - = czułość myszy   Esc oddaje mysz", r.W / 2, r.H - r.H / 8 + int(px * 1.5f), px, .95f, 1); }
         u.wind = float(std::fmod(t, 3600)); last2.fill(u, eye, sky);
-        listen(sound, r.traffic, crowd, passers, f, sky, heavy && !pilot.on ? speed : 0, r.dustNow, conditions.any ? &conditions.now : nullptr);
+        listen(sound, r.traffic, crowd, passers, f, sky, heavy && !pilot.on ? speed : 0, r.dustNow, conditions.any ? &conditions.now : nullptr); if (extra.any()) for (auto* q : Scenarios::all()) if (q->on) q->listen(sound, f, sky);
         crowd.step(dt); crowd.collect(u, eye, folkShare(eye, sky)); streetLife(r.traffic, passers, eye, sky, o, dt); passers.collect(u, eye, 1); crowd.append(passers); const auto& patches = pickPatches(picker, (*HERE), eye, u);
         // Dopiero teraz czekamy na poprzednią klatkę: cała praca procesora powyżej szła równolegle z kartą. Niżej są zapisy do pamięci, którą karta czyta.
-        r.wait(); r.adapt(dt); r.autoRes.add(r.gpuMs, float(raw * 1000), r.scale); r.crowd(crowd); r.eyeAt = eye.pos; r.upload(u, text, patches);
+        r.wait(); r.adapt(dt); r.autoRes.add(r.gpuMs, float(raw * 1000), r.scale); r.crowd(crowd); r.eyeAt = eye.pos; extra.draw(r, u, eye, sky); r.upload(u, text, patches);
         if (t > nextLog) { log.row(t, true, r.W, r.H, r.rw, r.rh, r.scale, 1000 / std::max(mean, .01f), FrameStats::low(stats.ft), r.gpuMs); nextLog = t + 1; }
 
         r.begin();

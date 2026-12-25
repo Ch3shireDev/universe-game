@@ -317,6 +317,7 @@ Bez terenu, map, chmur, kopania i pobierania czegokolwiek.
 | P                  | zaznacz błąd w nagraniu lotu                   |
 | 1–5, 6–9, F5–F9    | autopilot: Ziemia, Księżyc, Mars; z Shiftem przeskok od razu |
 | Tab, potem cyfra    | lista miejsc każdego świata; na Marsie 0 to najbliższa burza |
+| J, potem cyfra      | opcjonalne scenariusze: winda kosmiczna, pierścień wokół Ziemi, zderzenie z Księżycem ([scenariusze/README.md](scenariusze/README.md)); `,` i `.` zmieniają wtedy tempo czasu |
 | Tab                | lista miejsc z cyframi; kolejne naciśnięcia zmieniają świat |
 | `[` `]`, N         | cofnij / przyspiesz czas (godzina na sekundę); teraz |
 | F3 / Esc           | licznik FPS / oddaj mysz, potem wyjście        |
@@ -650,6 +651,10 @@ wprost z myszy (XInput2), z ułamkami i lekkim wygładzaniem na ok. 2 klatki. Pr
 | `shaders/glow.comp`, `final.comp` | rozmyte kopie obrazu; obiektyw, rozmycie dali i ruchu, krzywa tonalna |
 | `shaders/hud.comp`                | powiększenie obrazu, szum, kompresja i napisy                          |
 | `shaders/scene.comp`              | składanie: atrapy, powietrze, gwiazdy, oko, napisy            |
+
+## Scenariusze (moduły opcjonalne)
+
+Rzeczy, które nie należą do gry, siedzą w osobnych katalogach `scenariusze/NAZWA` i są domyślnie wyłączone: **winda kosmiczna** z jazdą do 100 tys. km, **pierścień** na orbicie geostacjonarnej widoczny z Warszawy i **Księżyc spadający na Ziemię** oglądany z Rynku. Włącza je klawisz `J` albo `--scenario winda`. Skasowanie katalogu usuwa moduł bez zmian w kodzie. Opis, podział na fizykę i zmyślenie oraz przepis na własny moduł: [scenariusze/README.md](scenariusze/README.md).
 
 ## Etapy
 

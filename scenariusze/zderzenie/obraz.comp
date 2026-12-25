@@ -1,0 +1,67 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Zderzenie: Księżyc z bliska, zasłona wyrzuconych skał, blask na mieście i ogień idący po powierzchni. S.v opisane w modul.hpp.
+#include "stage.glsl"
+layout(set=0, binding=50) uniform sampler2D bodies[BODIES];
+vec3 C = S.v[0].xyz, K = S.v[1].xyz, HIT = S.v[5].xyz; float MR = S.v[0].w, TIME = S.v[1].w, RING = S.v[5].w, FRONT = S.v[6].x, BLAZE = S.v[6].y, REACH = S.v[6].z, HERE_FIRE = S.v[4].w;
+vec3 E0 = vec3(0, 0, -U.R - U.h);
+// Barwa rozgrzanej skały: 0 ciemna czerwień, 1 biały żar.
+vec3 ember(float k) { return mix(vec3(.9, .10, .012), mix(vec3(1., .42, .08), vec3(1., .80, .52), smoothstep(.5, 1., k)), smoothstep(0., .5, k)) * pow(max(k, 0.), 2.6) * .27; }
+float ballHit(vec3 o, vec3 c, float r, vec3 d) { vec3 q = o - c; float b = dot(q, d), e = dot(q, q) - r * r, s = b * b - e; if (s < 0.) return -1.; s = sqrt(s); float t = b > 0. ? -b - s : e / (-b + s); return t > 0. ? t : -b + s > 0. && e < 0. ? 0. : -1.; }
+float along(vec3 P) { vec3 n = normalize(P - E0); return acos(clamp(dot(n, K), -1., 1.)) * U.R; }   // odległość od środka uderzenia po powierzchni
+vec3 moonMap(vec3 q, float px) { vec2 uv = vec2(atan(q.y, q.x) / (2. * PI) + .5, .5 - asin(clamp(q.z, -1., 1.)) / PI); vec2 s = textureLod(bodies[0], uv, max(log2(px / (2. * PI * MR) * 8192.) + .1, 0.)).rg; return vec3(s, 0.); }
+vec3 moon(vec3 d, float t, float px) {
+    vec3 P = d * t, n = normalize(P - C), q = vec3(dot(n, S.v[2].xyz), dot(n, S.v[3].xyz), dot(n, S.v[4].xyz)); float l = pow(moonMap(q, px).x, 2.2) * .27, e = .0016;
+    // Rzeźba z jasności mapy: tylko tyle, żeby przy linii cienia kratery nie były namalowane.
+    vec3 ax = normalize(cross(abs(q.z) > .9 ? vec3(1, 0, 0) : vec3(0, 0, 1), q)), ay = cross(q, ax); float gx = moonMap(normalize(q + ax * e), px).x - moonMap(normalize(q - ax * e), px).x, gy = moonMap(normalize(q + ay * e), px).x - moonMap(normalize(q - ay * e), px).x;
+    float rough = fbm3(q * 420., 4) - .5; vec3 b = normalize(q - (ax * gx + ay * gy) * .55 + (ax * rough + ay * (fbm3(q * 420. + 31., 4) - .5)) * .30 * (1. - smoothstep(1500., 9000., px))); vec3 N = normalize(S.v[2].xyz * b.x + S.v[3].xyz * b.y + S.v[4].xyz * b.z);
+    vec3 s = U.sun; vec3 v = P - E0; float m = dot(v, s), side = sqrt(max(dot(v, v) - m * m, 0.)), dark = m > 0. ? 0. : 1. - smoothstep(U.R * .985, U.R * 1.012, side);   // cień Ziemi, z czerwoną obwódką
+    vec3 sun = mix(vec3(1), vec3(.030, .008, .002), dark); float mu0 = max(dot(N, s), 0.) * smoothstep(-.02, .06, dot(n, s)), mu = max(dot(n, -d), .02); vec3 c = l * vec3(1., .965, .90) * sun * mix(mu0, 2. * mu0 / (mu0 + mu + 1e-3), .5) / PI;
+    vec3 down = normalize(E0 - P); float gap = max(length(E0 - P) - U.R, 1e5), size = pow(U.R / (U.R + gap), 2.); c += l * vec3(.75, .88, 1.) * .30 * size * max(dot(N, down) * .7 + .3, 0.) * max(dot(-down, s) * .5 + .5, 0.) * .6 / PI;   // światło odbite od Ziemi
+    if (TIME > 0.) {   // żar idzie przez Księżyc od miejsca styku, a dół oświetla blask pod spodem
+        float deep = length(P - HIT), front = 7000. * TIME + 60e3, k = 1. - smoothstep(front * .35, front, deep + 260e3 * (fbm3(q * 9., 4) - .5)); float crack = 1. - smoothstep(.0, .055, abs(fbm3(q * 16., 5) - .5)), wide = 1. - smoothstep(front * .8, front * 1.7, deep); c += ember(.80 * k * (.35 + .9 * fbm3(q * 34. + 3., 4))) * 3. + ember(.55) * crack * wide * 2.;
+        c += l * ember(.8) * 9. * BLAZE * exp(-max(deep - 500e3, 0.) / 700e3) * max(dot(N, normalize(HIT - P)) * .6 + .4, 0.); }
+    return c;
+}
+// Zasłona ejekty: ścianka stożka rosnącego z brzegu krateru, w środku biały żar, na wierzchu stygnący pył. Zwraca światło i przepuszczalność.
+vec4 curtain(vec3 d, float end, float jitter) {
+    vec4 sum = vec4(0, 0, 0, 1); if (TIME < .5) return sum; float top = U.R + REACH * .85 + 6e4; vec3 q = -E0; float b = dot(q, d), e = dot(q, q) - top * top, s = b * b - e; if (s < 0.) return sum; s = sqrt(s); float t0 = max(-b - s, 0.), t1 = min(-b + s, end); if (t1 <= t0) return sum;
+    vec3 ax = normalize(cross(K, vec3(.31, .42, .85))), ay = cross(K, ax); const int N = 30; float dt = (t1 - t0) / float(N);
+    for (int i = 0; i < N; i++) {
+        vec3 P = d * (t0 + dt * (float(i) + jitter)) - E0; float r = length(P), alt = r - U.R; if (alt < 0.) break; vec3 n = P / r; float x = acos(clamp(dot(n, K), -1., 1.)) * U.R - RING * .94; float up = alt / max(REACH * .85, 1e4); if (x < -3e5 || up > 1.) continue;
+        { float l = alt * (.62 + .55 * up), k = 5e4 + alt * .20; if (abs(x - l) > k * 2.4 + l * .16 && max(x, 0.) > (1.4e5 + RING * .25) * 2.2) continue; } float phi = atan(dot(n, ay), dot(n, ax)), ray2 = value3(vec3(cos(phi), sin(phi), .3) * 26.) * .6 + value3(vec3(cos(phi), sin(phi), .8) * 71.) * .4, wisp = fbm3(vec3(vec2(cos(phi), sin(phi)) * 17., alt / 2.4e5 - TIME * .012), 4);
+        float lean = alt * (.62 + .55 * up) * (.86 + .28 * ray2), thick = 5e4 + alt * .20, sheet = exp(-pow((x - lean) / thick, 2.)), cloud = exp(-pow(max(x, 0.) / (1.4e5 + RING * .25), 2.) - alt / (9e4 + 900. * min(TIME, 400.))) * 1.4;
+        float rho = (sheet * smoothstep(.22, .72, ray2 * .6 + wisp * .6) * (1. - up) * (1. - up) + cloud) , hot = clamp((1.02 - up * 1.25 - smoothstep(30., 700., TIME) * .22) * (.72 + .5 * wisp) + cloud * .3, 0., 1.);
+        float a = 1. - exp(-rho * dt / 2.2e5); vec3 lit = vec3(.11, .085, .065) * U.sunSeen.g / PI * .6 + ember(hot) * 2.6; sum.rgb += sum.a * a * lit; sum.a *= 1. - a; if (sum.a < .02) break;
+    }
+    return sum;
+}
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(p, U.res))) return; vec3 d = ray(vec2(p) + .5); vec4 was = imageLoad(hdrI, p); vec3 c = was.rgb; vec2 have = solidAt(p); float px = 2. * U.ty / float(U.res.y), far = have.y > .5 ? have.x : 1e30, back; vec4 cl = cloudAt(p, back); bool ground = have.y > .5;
+    float swallow = S.v[2].w, over = S.v[3].w; vec3 toHit = normalize(HIT); float level = max(over, 0.);
+    if (ground && over > 3e4) {   // z wysoka: grunt za frontem ognia to morze lawy
+        vec3 P = d * far; float x = along(P), noise = fbm3((P - E0) / 3.1e5, 5); float burn = TIME > 0. ? 1. - smoothstep(FRONT - 2.5e5, FRONT + 1e5, x + 7e5 * (noise - .5)) : 0.;
+        if (burn > 0.) { vec3 T, L = atmosphere(d, far, 16, T); float v = abs(fbm3((P - E0) / 1.1e5 + 9., 5) - .5) * 2.; vec3 O = ember(clamp(.72 - x / FRONT * .30 - v * .62, .10, .72)) * 2.6; c = mix(c, finish(O * T + L * .35), burn * have.y); }
+        vec3 q = P - C; float m = dot(q, U.sun), side = length(q - U.sun * m); if (m < 0.) c *= mix(1., .10, 1. - smoothstep(MR * .985, MR * 1.015, side));   // cień Księżyca na Ziemi
+    }
+    float tM = ballHit(vec3(0), C, MR, d); vec3 near = C - d * dot(C, d); float foot = px * max(dot(C, d), 1.), rim = dot(C, d) > 0. ? clamp((MR - length(near)) / foot + .5, 0., 1.) : 0.; if (tM < 0. && rim > 0.) tM = dot(C, d); 
+    float tE = ground ? far : -1.; { float b = dot(-E0, d), e = U.h * (U.h + 2. * U.R), s = b * b - e; if (s > 0. && b < 0.) tE = e / (-b + sqrt(s)); }   // kula ziemska, żeby zanurzony Księżyc nie wystawał spod horyzontu
+    if (tM > 0. && rim > 0. && (tE < 0. || tM < tE)) { float T1; vec3 v = finish(through(p, d, tM, moon(d, tM, foot), T1)); c = mix(c, v, rim * openTo(p, tM)); }
+    else if (tM == 0.) c = finish(ember(1.));
+    if (TIME > -3.) {
+        float open = ground ? 1. - have.y : 1.; if (over > 3e4) cl.a = 1.; float end = min(tM > 0. ? tM : 1e30, tE > 0. ? tE : 1e30); if (over > 3e4) open = 1.;
+        // Błysk rozproszony w powietrzu: najmocniej nad horyzontem, od strony uderzenia, razem z chmurami.
+        vec3 side = normalize(vec3(HIT.xy, 0.) + 1e-3), flat3 = normalize(vec3(d.xy, 0.) + 1e-4); float air = exp(-level / 9e3), hug = exp(-max(d.z, 0.) * 5.), toward = pow(max(dot(side, flat3) * .5 + .5, 0.), 3.); vec3 tint = mix(vec3(1., .62, .34), vec3(1., .36, .12), smoothstep(20., 260., TIME));
+        float dim = clamp(3.2e6 / max(swallow, 3e5), .3, 4.) , glow = BLAZE * dim; vec3 lightC = tint * glow * .11;
+        if (open > 0.) { vec4 w = cl.a > .01 ? curtain(d, end, grainNow(vec2(p))) : vec4(0, 0, 0, 1); vec3 T = vec3(1), L = vec3(0); if (level < 1.5e5) L = atmosphere(d, -1., 16, T); vec3 front = finish(L * cl.a + (level < 3e4 ? cl.rgb : vec3(0))); c += open * (max(w.rgb * T, 0.) * cl.a * U.exposure - (1. - w.a) * smoothstep(.01, .25, cl.a) * max(c - front, 0.));   // zasłona gasi tylko to, co za nią, a nie chmury i powietrze przed nią
+            // Skały wracające z kosmosu rozżarzają górną atmosferę: łuna idzie znad horyzontu ku zenitowi.
+            if (level < 1e5 && d.z > -.02 && end > 2e5) { float rr = U.R + 1e5, dz = (U.R + U.h) * d.z, sh = -dz + sqrt(dz * dz + rr * rr - (U.R + U.h) * (U.R + U.h)); vec3 P = d * sh; float x = along(P), k = smoothstep(-20., 90., TIME - x / 7000.); if (k > 0.) { vec3 n = normalize(P - E0); vec3 ax = normalize(cross(K, vec3(.31, .42, .85))), ay = cross(K, ax); float phi = atan(dot(n, ay), dot(n, ax)), streak = value3(vec3(phi * 420., x / 2.2e5 - TIME * .35, floor(TIME * .7))) , fine = smoothstep(.80, 1., value3(vec3(phi * 1500., x / 6e4 - TIME * 1.1, 3.))); c += open * U.exposure * k * cl.a * T * (ember(.60 + .22 * streak) * .8 * (.4 + .6 * k) + ember(.95) * fine * .7); } }
+            c += open * U.exposure * lightC * air * (hug * toward * .055 + .010) * (1. + 1.2 * (1. - cl.a)); }
+        if (ground && level < 3e4 && glow > 0.) {   // blask na mieście: barwę powierzchni odzyskujemy ze światła otoczenia, normalną z głębi
+            vec3 a = texelFetch(tex[T_AMB], p, 0).rgb, sky = skylight(max(U.h, 0.), U.sun.z) + NIGHT; vec3 alb = clamp(a * PI / max(sky * .8, vec3(1e-4)), vec3(.015), vec3(.75)); float soft = texelFetch(tex[T_SHADE], p >> 1, 0).g; ivec2 e = p + ivec2(1, 0), f = p + ivec2(0, 1); vec2 ze = solidAt(min(e, U.res - 1)), zf = solidAt(min(f, U.res - 1)); vec3 P = d * far, n = cross(ray(vec2(f) + .5) * zf.x - P, ray(vec2(e) + .5) * ze.x - P); float smoothN = step(abs(ze.x - far) + abs(zf.x - far), far * .2); n = length(n) > 0. && smoothN > 0. ? normalize(n) : vec3(0, 0, 1); if (dot(n, d) > 0.) n = -n;
+            float sky2 = smoothstep(-20., 90., TIME - swallow / 7000.), face = max(dot(n, normalize(side + vec3(0, 0, .45))), 0.); vec3 I = lightC * (.05 + .75 * face * face + .10 * max(n.z, 0.)) + ember(.62) * sky2 * 2.2 * (.5 + .5 * n.z); vec3 T = vec3(1); if (far > 3e3) atmosphere(d, far, 6, T); c += alb / PI * I * mix(.45, 1., soft) * T * U.exposure * have.y; }
+        // Ściana ognia: gdy dotrze, zostaje rozżarzona mgła.
+        if (HERE_FIRE > 0.) { float swirl = fbm3(vec3(d * 5.) + vec3(0, 0, TIME * .7), 5), k = HERE_FIRE * smoothstep(0., 1., HERE_FIRE * 1.6 - .4 + swirl * .6); float late = TIME - max(swallow - 900e3, 0.) / 3900., cool = smoothstep(0., 400., late); c = mix(c, ember(mix(.60, .44, cool) + .30 * (swirl - .5)) * mix(4.5, 3.4, cool), clamp(k, 0., 1.) * mix(mix(.55, .985, smoothstep(0., 45., late)), 1., smoothstep(8., 90., min(far, 1e4)))); }
+    }
+    if (any(notEqual(c, was.rgb))) put(p, was.rgb, clamp(c, vec3(0), vec3(80)), was.a);
+}

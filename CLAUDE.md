@@ -68,8 +68,9 @@ Część 3 dotyczy tylko tego repozytorium: w nowym projekcie zastąp ją własn
 
 Ziemia w skali 1:1, po której się lata: od ulicy po orbitę bez cięcia. Wizja, ramy, etapy i estymacje: `README.md`.
 
-**Stan (24 grudnia 2026).** Ziemia: teren z prawdziwych wysokości, chmury, pogoda, pokrycie i drzewa na całym świecie, Warszawa i Nowy Jork z OpenStreetMap, Starówka według zdjęć, z ludźmi i ruchem, reszta miast wymyślona.
+**Stan (25 grudnia 2026).** Ziemia: teren z prawdziwych wysokości, chmury, pogoda, pokrycie i drzewa na całym świecie, Warszawa i Nowy Jork z OpenStreetMap, Starówka według zdjęć, z ludźmi i ruchem, reszta miast wymyślona.
 Inne światy, wszystkie z lotem bez cięcia: Księżyc (Apollo), Mars (łaziki, burze), Jowisz do środka i cztery księżyce, Słońce do jądra, Saturn z pierścieniami, Japetem, Enceladusem i Tytanem, Uran i Neptun do jądra, Tryton, Merkury, Wenus, Ceres, Pluton i Charon, dwa Monolity.
+Moduły opcjonalne (klawisz `J`): winda kosmiczna, pierścień wokół Ziemi, zderzenie z Księżycem.
 Lot na siłach, autopilot, mgła, obiektywy, ray tracing światła otoczenia. Nie ma jeszcze: kafelków wysokości i prawdziwego oceanu (etap 1), kopania (etap 5). Po każdym kroku aktualizuj ten akapit i README.
 
 ```bash
@@ -170,6 +171,14 @@ make && ./build/wszechswiat --selftest                      # bez GPU: lot, odle
 - Japet (10): grunt od poziomu 9 do 23, bo świat jest mały. Monolit (`MONOLITHS`): bryła przez `U.box` z ujemną barwą, rysuje go `monolith`, cień dokłada `shade.comp`. Nie dodawaj go do list ani podpisów.
 - Wenus (16) i Tytan (17), `veiled()`: tablice powietrza są wyłączone, wszystko liczy `veil.glsl` i `veilRay` w `cloud.comp`. Grunt nie dostaje `outDirect`. Barwę daje prawdziwa grubość gazu (`veilAbove`), a zasięg widzenia osobno `veilPath`. Jeziora Tytana leżą na −520 m i muszą być płaskie co do pół metra.
 - Pluton (11) i Charon (12): wysokości prawdziwe tam, gdzie sonda przeleciała blisko. Lód azotowy rozpoznają osobno `nitrogen` w `height.glsl` i alfa mapy (ten sam próg, ok. −700 m). Mgła `plutohaze.glsl` działa też z daleka. Słońce świeci tam z północy, więc widoki patrzą na południe.
+
+#### Scenariusze (`scenariusze/`, `src/scenario.hpp`, `shaders/stage.glsl`)
+- Moduły opcjonalne, na życzenie użytkownika poza grą: nic z nich nie może trafić do zwykłych shaderów ani list miejsc. Gra ma się budować bez katalogu, a bez włączonego modułu obraz ma być co do piksela taki sam (`tools/ujecia.sh`, `porownaj.py`).
+- Moduł rysuje osobny przebieg na `T_HDR` po `scene.comp`; dane to stałe wpychane (256 B). Barwa musi przejść przez `finish`, a jasność wraca do histogramu w `put`, inaczej oko nie zauważy błysku.
+- Chmury przy krawędzi dachu są przetarte przez `cloudmix.comp`: `cloudAt` bierze je kawałek dalej, bo inaczej dachy mają świecące obwódki.
+- `Sky::moonPath` podmienia tor Księżyca. Spadający Księżyc ma zasięg obejmujący Warszawę, dlatego `anchored` wyłącza wtedy `settle`.
+- Pogoda zależy od `Sky::blown`: `Scenarios::go` zeruje wiatr, więc terminy wybieraj na `--scenario` z `--pose`, a nie na zwykłych ujęciach.
+- Spis `build/scenariusze.hpp` pisze Makefile przy czytaniu; plik tymczasowy ma numer procesu, bo `make -q` bywa uruchamiane równolegle.
 
 #### Olbrzymy i Słońce
 - Jowisza rysuje `gas.glsl` w `scene.comp`, bez siatki i tablic powietrza (`U.air == 0`). Odległości licz z `U.gas.x` od kamery, bo `float` ma tam ziarno 8 m. Z daleka elipsoida, z bliska kula (`U.gas.y`).

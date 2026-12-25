@@ -1,6 +1,7 @@
 #pragma once
 // Testy bez karty graficznej (--selftest): lot, orbity wobec efemeryd, wysokości wobec pomiarów, wnętrza planet, dźwięk i życie miasta.
 #include "ambient.hpp"
+#include "scenario.hpp"
 
 static int failures = 0;
 static void check(bool ok, const char* what, double value) {
@@ -280,5 +281,6 @@ static int selftest() {
     f.place(earth, 52.2497, 21.0122, 0);
     double polaris = std::asin(dot(f.up(), sky.fromStars({std::cos(radians(89.26)) * std::cos(radians(37.95)), std::cos(radians(89.26)) * std::sin(radians(37.95)), std::sin(radians(89.26))}))) * 180 / std::numbers::pi;
     check(std::abs(polaris - 52.25) < 1, "Gwiazda Polarna nad Warszawą, stopnie", polaris);
+    for (auto* s : Scenarios::all()) { std::printf("--   scenariusz %s\n", s->name); s->enter(); s->test([&](bool ok, const char* what, double x) { check(ok, what, x); }); s->leave(); }
     return failures ? 1 : 0;
 }

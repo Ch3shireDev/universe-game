@@ -1,0 +1,19 @@
+# Scenariusze
+
+Opcjonalne moduły „co by było, gdyby”. Nie należą do gry: wyłączone nie ładują nawet shadera, a skasowany katalog znika z gry po `make`, bez zmian w kodzie.
+
+- **W grze:** `J` otwiera listę, cyfra włącza albo wyłącza moduł i przenosi do jego miejsc. `,` i `.` zwalniają i przyspieszają czas (do 120 razy). Po wyłączeniu ostatniego wraca dawna data.
+- **Z wiersza poleceń:** `./build/wszechswiat --scenario winda` (kilka po przecinku). Z `--shots KATALOG` zapisuje ujęcia ze wszystkich miejsc, a z `--pose` minuty liczą się od chwili `zero()` modułu.
+
+| Moduł | Co to jest | Co jest z fizyki, a co wymyślone |
+|---|---|---|
+| `winda` | Lina z oceanu przy ujściu Amazonki do przeciwwagi 100 tys. km nad Ziemią. `E` wsiada do kabiny, `W` i `S` zmieniają kierunek, `Shift` przyspiesza czterokrotnie | Prawdziwe: wysokość orbity geostacjonarnej (35 793 km), malejący ciężar w kabinie, naciąg liny. Wymyślone: wygląd i prędkość do 25 km/s; lina ma 32 m szerokości i z daleka jest wyraźniejsza, niż powinna, bo prawdziwej nie byłoby widać. Materiału na taką linę dziś nie ma |
+| `pierscien` | Pierścień o szerokości 3000 km na orbicie geostacjonarnej, widoczny z Warszawy 30° nad horyzontem | Prawdziwe: położenie na niebie, cień Ziemi na pierścieniu i pierścienia na Ziemi (tylko w okolicy równonocy). Wymyślone: wszystko inne; taki pierścień wymagałby czynnego utrzymywania położenia |
+| `zderzenie` | Ktoś zatrzymuje Księżyc 23 września 2027. Spada 4,6 doby i 28 września o świcie uderza w Saharę, 2890 km od Rynku | Prawdziwe: tor swobodnego spadku z ruchomego nieba, 9,9 km/s przy uderzeniu, wielkość na niebie, oświetlenie. Przybliżone: czasy dotarcia wstrząsu (5 min), deszczu skał (7 min) i ognia (ok. 8,5 min). Wymyślone: wygląd zasłony i żaru. Domy i ludzie na nic nie reagują |
+
+## Jak dodać własny
+
+1. Załóż katalog `scenariusze/nazwa/` z plikami `modul.hpp` i `obraz.comp`. Makefile znajdzie go sam.
+2. W `modul.hpp` zrób klasę po `Scenario` (`src/scenario.hpp`) z `id` takim jak nazwa katalogu i dopisz ją do spisu: `inline const Scenarios::Join mojJoin(&mojScenariusz);`. Potrzebne są tylko `spots()` i `draw()`; reszta (`drive`, `key`, `shake`, `listen`, `say`, `test`) jest dowolna.
+3. `obraz.comp` dostaje gotową klatkę i coś na niej dorysowuje. `stage.glsl` daje odległość tego, co już stoi (`solidAt`), powietrze, mgłę i chmury przed przedmiotem (`through`) oraz zapis (`put`). Dane z `draw()` to 16 wektorów `S.v`.
+4. Miejsca wybieraj w pogodny dzień: pogoda zależy od daty i Warszawa zwykle jest pochmurna. Kilka dni naraz pokaże `--pose` z minutami co 1440.

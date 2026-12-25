@@ -3,6 +3,7 @@
 #include "stb/stb_image_write.h"
 #include "ambient.hpp"
 #include "track.hpp"
+#include "scenario.hpp"
 
 // Trasa pomiarowa: Rynek, orbita, Nowy Jork. u od 0 do 1.
 static Flight route(double u) {
@@ -39,15 +40,16 @@ static int soundOfPlace(const Options& o) {
 }
 
 static int offscreen(Renderer& r, const AirTables& air, Text& text, const Options& o) {
+    Flight scene; // widok startowy scenariusza
     PatchPicker picker; Crowd crowd, passers; for (auto& c : cities) if (!c.clear.empty()) { crowd.density = o.crowd; crowd.start(c); if (o.lineup >= 0) crowd.lineup(oldtown::MIDDLE[0] + 9, oldtown::MIDDLE[1] - 9, -2.2, o.lineup); } double dt = -1; float wind = 0; double stretch = 1; const Ride* shown = nullptr; // oko od razu przyzwyczajone
     Conditions air2; air2.forceRain = o.rain; air2.forceWind = o.gust; air2.showBolt = o.flash; LastView last; r.look = std::max(o.look, 0); // pomiary na zwykłej kamerze, żeby wyniki dało się porównywać
     r.taa = o.taa; r.mist = o.mist; r.wet = o.wet; r.grime = o.grime; r.raysOn = o.rays; r.cloudsOn = o.clouds; r.treesOn = o.trees; r.housesOn = o.houses;
-    Sky sky = Sky::at(Sky::START);
+    Sky sky = Sky::at(Sky::START); Scenarios extra; if (!o.scenario.empty() && !extra.open(r, o.scenario)) return 1; if (!o.scenario.empty() && extra.last && !HERE->id) Scenarios::go(*extra.last, extra.last->spots()[0], scene, sky); const double base = extra.last ? extra.last->zero() : Sky::at(Sky::START).days;
     auto frame = [&](const Flight& f, bool read) {
         Uniforms u = makeView((*HERE), HERE->id == 2 ? r.marsTables : &air, sky, f, r.W, r.H, r.look, stretch); r.wetness = air2.apply(u, r.climate, r.coverNow, *HERE, f, sky, shown ? shown->vel : dvec3{}, dt < 0 ? -1 : dt); moodOf(air2); air2.jove(u, *HERE, f, shown ? shown->vel : dvec3{}, r.dustNow, dt < 0 ? -1 : dt); air2.visor(u, *HERE, f, shown ? shown->vel : dvec3{}, stormAt(f, sky, r.dustNow), dt < 0 ? -1 : dt);
-        text.begin(); if (o.list) showPlaces(u, text, *HERE, r.W, r.H); addCredit(u, text, f, r.W, r.H); if (o.labels && !o.list) { addLabels(u, text, (*HERE), f, r.W, r.H); addStatus(u, text, (*HERE), sky, f, shown ? length(shown->vel) : HERE->gas() ? 0. : f.speed((*HERE)), "", r.H, &air2); }
+        text.begin(); if (o.list) { if (o.scenario.empty()) showPlaces(u, text, *HERE, r.W, r.H); else extra.list(u, text, r.W, r.H); } else if (o.labels) extra.say(u, text, f, sky, r.W, r.H); addCredit(u, text, f, r.W, r.H); if (o.labels && !o.list) { addLabels(u, text, (*HERE), f, r.W, r.H); addStatus(u, text, (*HERE), sky, f, shown ? length(shown->vel) : HERE->gas() ? 0. : f.speed((*HERE)), "", r.H, &air2); }
         u.streak = o.rush[0]; u.heat = o.rush[1]; u.burst = o.rush[2]; u.rushDir = u.fwd; if (shown) addRush(u, f, *shown);
-        const auto& patches = pickPatches(picker, (*HERE), f, u); r.eyeAt = f.pos;
+        const auto& patches = pickPatches(picker, (*HERE), f, u); r.eyeAt = f.pos; extra.draw(r, u, f, sky);
         u.wind = wind; last.fill(u, f, sky); if (o.people) { crowd.step(dt < 0 ? 0 : dt); crowd.collect(u, f, folkShare(f, sky)); } streetLife(r.traffic, passers, f, sky, o, dt < 0 ? 0 : dt); if (o.people) { passers.collect(u, f, 1); crowd.append(passers); r.crowd(crowd); }
         if (read && dt < 0) for (int i = 0; i < 25; i++) { // także rozgrzewka: po zapisie pliku karta ma zwolniony zegar
             r.upload(u, text, patches); r.offscreen(false); r.adapt(dt); last.fill(u, f, sky, true); r.wetness = air2.apply(u, r.climate, r.coverNow, *HERE, f, sky, {}, -1); moodOf(air2); air2.jove(u, *HERE, f, {}, r.dustNow, -1); air2.visor(u, *HERE, f, {}, stormAt(f, sky, r.dustNow), -1); if (i == 1 && o.people) crowd.collect(u, f, folkShare(f, sky)), passers.collect(u, f, 1), crowd.append(passers), r.crowd(crowd); }
@@ -176,10 +178,11 @@ static int offscreen(Renderer& r, const AirTables& air, Text& text, const Option
         };
         int i = 1; Flight f;
         for (auto& p : o.poses) { // kolejne ujęcia z wiersza poleceń zamiast stałego zestawu
-            f.place((*HERE), p[0], p[1], 0); sky = Sky::at(Sky::START); sky.advance(p[5] / 1440, f.pos); f.pos = f.up() * (HERE->level(f.pos) + std::max(p[2] + HERE->datum, HERE->ground(f.pos) + Flight::EYE));
+            f.place((*HERE), p[0], p[1], 0); sky = {base, {}, {}}; if (extra.last) sky.days += p[5] / 1440; else sky.advance(p[5] / 1440, f.pos); /* w scenariuszu jak w Scenarios::go: inaczej pogoda na ujęciu różni się od tej w grze */ f.pos = f.up() * (HERE->level(f.pos) + std::max(p[2] + HERE->datum, HERE->ground(f.pos) + Flight::EYE));
             double a = radians(p[3]); f.heading = f.heading * std::cos(a) + f.right() * std::sin(a); f.pitch = radians(p[4]); f.roll = radians(p[6]); save(f, "poza" + std::to_string(i++));
         }
         if (!o.poses.empty()) return 0;
+        if (extra.last) { for (auto* s : Scenarios::all()) if (s->on) for (auto& p : s->spots()) { Scenarios::go(*s, p, scene, sky); save(scene, std::string(s->id) + std::to_string(i++)); } return 0; }
         for (const Placeholder& p : PLACEHOLDERS) { if (p.planet != HERE) continue; f.visit(p); save(f, "atrapa" + std::to_string(i++)); }
         for (double h : {300., 10e3, 400e3, 20e6, 400e6}) {
             f.place((*HERE), 52.2497, 21.0122, h);

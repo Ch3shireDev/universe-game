@@ -1,0 +1,51 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Pierścień: dwa walce i dwa brzegi, liczone wprost. S.v opisane w modul.hpp.
+#include "stage.glsl"
+float C0 = S.v[0].x, C1 = S.v[0].y, RR = S.v[0].z, HW = S.v[0].w, TILE = S.v[1].z, THICK = S.v[1].w;
+vec3 A = U.axis[2], P0;   // P0: kamera względem osi Ziemi
+
+float height(vec3 d, float t) { return S.v[1].y + dot(d, A) * t; }
+// Najbliższa ściana. face: 0 wewnętrzna (ku Ziemi), 1 zewnętrzna, 2 brzeg.
+float ringHit(vec3 d, out int face) {
+    float da = dot(d, A), a = 1. - da * da, b = dot(d, P0), best = 1e30; face = 0;
+    for (int k = 0; k < 2; k++) { float c = k == 0 ? C0 : C1, q = b * b - a * c; if (q < 0. || a < 1e-9) continue; q = sqrt(q); float e = b > 0. ? -b - q : -b + q, t0 = c / e, t1 = e / a;   // iloczyn pierwiastków to c / a: żaden nie traci cyfr
+        for (int i = 0; i < 2; i++) { float t = i == 0 ? t0 : t1; if (t > 0. && t < best && abs(height(d, t)) < HW) best = t, face = k; } }
+    for (int i = -1; i < 2; i += 2) { float t = (HW * float(i) - S.v[1].y) / da; if (t > 0. && t < best) { float c = dot(P0, P0) + 2. * b * t + a * t * t, r = sqrt(c); if (r > RR && r < RR + THICK) best = t, face = 2; } }
+    return best;
+}
+// Zaciera wzór mniejszy niż piksel.
+float keep(float size, float px) { return 1. - smoothstep(.18, .5, px / size); }
+float edge(float x, float w, float px) { return 1. - smoothstep(w, w + px, x); }
+// Poszycie z płyt w płytach: od pól po 131 km do włazów. x: wzdłuż obwodu, y: w poprzek. light: okna i lampy.
+vec3 plating(vec2 q, float px, int face, out float light, out float rough) {
+    float cell = TILE / 8.; vec3 c = vec3(.46, .47, .48); light = 0.; rough = 1.; float belt = 1. - smoothstep(170e3, 190e3, abs(q.y)); vec2 mod8 = vec2(TILE / 8., 125e3);
+    // Pola ciągną się wzdłuż obwodu setkami kilometrów, a w poprzek mają stały porządek: miasta przy pasie środkowym, dalej ogniwa, na brzegach goły kadłub.
+    float y = abs(q.y), row = floor(q.y / mod8.y), run = floor((q.x / cell + 3. * hash1(ivec3(int(row), face, 3))) / 3.), kind = hash1(vec2(run, row + 40. * float(face))); bool solar = face == 1 ? kind > .25 && y < 1375e3 : y > 500e3 && y < 1250e3 && kind > .22;
+    vec3 panel = solar ? mix(vec3(.050, .066, .105), vec3(.072, .082, .110), hash1(vec2(run, row + 9.))) : mix(vec3(.30, .29, .275), vec3(.37, .37, .365), kind); c = mix(panel, vec3(.33, .345, .36), belt);
+    float size = cell, tone = 1.; for (int i = 0; i < 6; i++) { float k = keep(size * .25, px); if (k <= 0.) break; vec2 n = q / vec2(size, size * (i % 2 == 0 ? .5 : 1.)), f = min(fract(n), 1. - fract(n)); float r = hash1(ivec3(floor(n), i + 11 * face)); tone *= 1. + (solar ? .16 : .20) * (r - .5) * k; tone *= 1. - .45 * k * edge(min(f.x * size, f.y * size), size * .006, px); size *= .25; }
+    c *= tone; float rib = abs(fract(q.x / cell + .5) - .5) * cell, rail = min(abs(abs(q.y) - 640e3), min(abs(abs(q.y) - 1180e3), abs(abs(q.y) - HW * .985)));
+    float a = max(edge(rib, 2600., px) * min(1., 5200. / px), edge(rail, 4200., px) * min(1., 8400. / px)); c = mix(c, vec3(.52, .515, .50), a);
+    // Miasta: gęste w pasie środkowym, rzadsze na polach mieszkalnych, zawsze skupione przy żebrach.
+    if (face != 1) { float near = exp(-rib / 9e3), town = belt * (.35 + near) + (solar ? .02 : .20) * near; float seen = 0., s2 = 8192.; for (int i = 0; i < 4; i++) { float k = keep(s2, px); if (k <= 0. && i > 0) break; vec2 n = q / s2; float r = hash1(ivec3(floor(n), 90 + i)); vec2 f = fract(n) - .5; float spot = px > s2 * .3 ? .16 : smoothstep(.20, .05, length(f)) * 2.; seen = mix(seen, smoothstep(.55, 1., r) * spot * 2.6, k); s2 *= .25; } light = town * mix(.18, seen, keep(8192., px)); }
+    return c;
+}
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(p, U.res))) return; vec3 d = ray(vec2(p) + .5); P0 = vec3(0, 0, U.R + U.h) - A * S.v[1].y;
+    vec4 was = imageLoad(hdrI, p); vec3 c = was.rgb; vec2 g = solidAt(p); bool dirty = false;
+    float swing = dot(U.sun, A);   // cień pierścienia na Ziemi: pas, w którym Słońce chowa się za ścianą
+    if (abs(swing) < .27) {
+        vec3 P = g.y > .5 ? d * g.x : vec3(0); if (g.y > .5 || U.h < 1.2e5) { float a = 1. - swing * swing, b = dot(P + P0, U.sun) - swing * (S.v[1].y + dot(P, A)); vec3 Q = P + P0 - A * dot(P, A); float cc = dot(Q, Q) - RR * RR, t = (-b + sqrt(max(b * b - a * cc, 0.))) / a, z = S.v[1].y + dot(P, A) + swing * t, soft = t * .00465, dark = (1. - smoothstep(-soft, soft, abs(z) - HW)) * step(cc, 0.); if (dark > 0.) c *= mix(1., g.y > .5 ? .16 : .24, dark), dirty = true; }
+    }
+    int face; float t = ringHit(d, face); float open = t < 1e29 ? openTo(p, t) : 0.; if (dot(d, vec3(0, 0, -1)) > 0. && t > U.h && ( U.h * (U.h + 2. * U.R) < pow((U.R + U.h) * d.z, 2.))) open = 0.;   // Ziemia zasłania drugą stronę
+    if (open > 0.) {
+        float da = dot(d, A), a = 1. - da * da, b = dot(d, P0), z = height(d, t), px = t * 2. * U.ty / float(U.res.y); vec3 r = P0 + (d - A * da) * t, R1 = normalize(r), east = cross(A, normalize(P0)); float turn = atan(dot(r, east), dot(r, normalize(P0))), s = S.v[1].x + turn * RR; float lap = floor(s / TILE); s = s - lap * TILE + TILE * mod(lap + S.v[2].y, 8.);   // 8 kafli różni się od siebie
+        vec3 N = face == 0 ? -R1 : face == 1 ? R1 : A * sign(z); float slant = max(abs(dot(N, d)), .04); float fine = px / sqrt(slant); vec2 q = face == 2 ? vec2(s, length(r) - RR) : vec2(s, z); float light, rough; vec3 alb = plating(q, fine, face, light, rough);
+        vec3 P = d * t, sun = sunAt(P); float nl = dot(N, U.sun); vec3 e = normalize(P + vec3(0, 0, U.R + U.h)); float phase = .5 - .5 * dot(e, U.sun), dark = 1. - max(nl, 0.) * sun.g;
+        vec3 O = alb / PI * (sun * max(nl, 0.) + (face == 2 ? 0. : .16) * sun * max(-nl, 0.) * vec3(1., .93, .82)); O += alb * vec3(.55, .75, 1.) * .0022 * (1. - phase) * float(face == 0);   // prześwit przez ogniwa, światło odbite od dziennej strony Ziemi
+        vec3 h = normalize(U.sun - d); O += sun * pow(max(dot(N, h), 0.), 60.) * .10 * step(0., nl); O += vec3(1., .74, .42) * light * .010 * smoothstep(.2, 1., dark);
+        float gap = hash1(ivec3(floor(q.x / (TILE / 8.)), floor(q.y / 125e3), 5)), hole = face == 2 ? 0. : step(.93, gap) * step(190e3, abs(q.y)), frame = max(keep(8e3, fine) < .5 ? .35 : 0., step(min(abs(fract(q.x / 8192.) - .5), abs(fract(q.y / 8192.) - .5)), .06)); float solid = mix(1., frame, hole);   // pola jeszcze bez poszycia: sama krata
+        float rim = clamp((HW - abs(z)) / (px / max(sqrt(1. - pow(dot(R1, d), 2.)), .05)) + .5, 0., 1.); if (face != 2) solid *= mix(rim, 1., keep(THICK, px)); float T1; vec3 v = finish(through(p, d, t, O, T1)); c = mix(c, v, open * solid); dirty = true;
+    }
+    if (dirty) put(p, was.rgb, c, was.a);
+}
