@@ -15,9 +15,11 @@ static double stormAt(const Flight& f, const Sky& sky, double measured) { if (HE
 static double mood = 1; // ilu ludzi pogoda zostawia na dworze
 static void moodOf(const Conditions& c) { const Weather& w = c.now; mood = !c.any ? 1 : (.30 + .70 * MarsWeather::smooth(-2, 16, w.temp)) * (1 - .5 * std::min(w.rain / 2, 1.)); Crowd::chilly = c.any && (w.temp < 12 || w.rain > .5); }
 static double folkShare(const Flight& f, const Sky& sky) { const double h = sunHeight(f, sky); return .06 + .94 * mood * std::clamp((h + 9) / 14, 0., 1.); }
-static void showPlaces(Uniforms& u, Text& text, const Planet& p, int W, int H) { // lista spod klawisza Tab
+static void showPlaces(Uniforms& u, Text& text, const Planet& p, int W, int H, const std::vector<const Placeholder*>& more = {}) { // lista spod klawisza Tab; more: przystanki włączonych scenariuszy
     const float px = 26.f * H / 1080; int y = H / 5; text.add(u, std::string(p.name) + ": cyfra to autopilot, Shift i cyfra to przeskok, Tab zmienia świat", W / 2, y, px, .95f, 1); y += int(px * 1.8f);
-    for (int i = 0, k; i < 10 && (k = spotOf(p, i)) >= 0; i++, y += int(px * 1.45f)) text.add(u, std::to_string((i + 1) % 10) + "   " + PLACEHOLDERS[k].name, W / 2, y, px, .95f, 1);
+    int n = 0; const auto row = [&](const char* name) { text.add(u, std::to_string((n + 1) % 10) + "   " + name, W / 2, y, px, .95f, 1); n++; y += int(px * 1.45f); };
+    for (int k; n < 10 && (k = spotOf(p, n)) >= 0;) row(PLACEHOLDERS[k].name);
+    for (auto* q : more) if (n < 10) row(q->name);
     if (&p == &MARS) text.add(u, "0   najbliższa burza pyłowa", W / 2, y, px, .95f, 1);
 }
 // Auta i przechodnie wokół kamery, w mieście z mapy; wysoko nad ziemią nikogo z nich nie widać.

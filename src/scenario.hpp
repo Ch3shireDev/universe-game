@@ -24,6 +24,7 @@ struct Scenario {
     Scenario(const char* id, const char* name) : id(id), name(name) {}
     virtual ~Scenario() = default;
     virtual std::vector<Spot> spots() const = 0;                    // miejsca na liście spod klawisza J; pierwsze otwiera się przy włączeniu
+    virtual const Placeholder* stop() const { return nullptr; }     // cel autopilota na liście spod Tab, gdy moduł jest włączony; musi istnieć cały czas
     virtual double zero() const { return Sky::at(Sky::START).days; } // chwila, od której liczą się minuty w spots() i w --pose
     virtual void enter() {}                                         // włączenie i wyłączenie: tu podmienia się np. tor Księżyca
     virtual void leave() {}
@@ -45,6 +46,7 @@ struct Scenarios {
     static constexpr double PACES[] = {1, 2, 5, 10, 30, 60, 120};
 
     bool any() const { for (auto* s : all()) if (s->on) return true; return false; }
+    static std::vector<const Placeholder*> stops(const Planet& e) { std::vector<const Placeholder*> v; for (auto* s : all()) if (const Placeholder* p = s->on ? s->stop() : nullptr; p && p->planet == &e) v.push_back(p); return v; }
     static Scenario* find(std::string_view id) { for (auto* s : all()) if (id == s->id) return s; return nullptr; }
     static bool anchored(const Sky& sky) { for (auto* s : all()) if (s->on && s->anchored(sky)) return true; return false; }
     void set(Renderer& r, Scenario& s, bool on) {
